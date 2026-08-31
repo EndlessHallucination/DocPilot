@@ -24,6 +24,7 @@ import { extractDocumentGeometry, type DocumentGeometry } from "./extract-geomet
 import { detectFields, type DetectionResult } from "./detect-field";
 import { smokeReport } from "./smoke";
 import { COPILOT_DEV } from "./dev";
+import { chunkPayload } from "./chunk";
 
 export interface Extraction {
     pages: ExtractedPage[];
@@ -76,7 +77,10 @@ export async function runExtraction(
         // ⚠ COPILOT_DEV, not import.meta.env.DEV — Vite strips the latter at compile
         // time, so in a built extension this call would simply not exist, which is
         // indistinguishable from smokeReport being broken. EXPLAINER §8.3.
-        if (COPILOT_DEV) smokeReport(result);
+        if (COPILOT_DEV) {
+            smokeReport(result);
+            chunkPayload(result.detection.payload, result.detection.geometry);
+        }
 
         return result;
     } catch (error) {

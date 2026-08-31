@@ -63,6 +63,7 @@ export function CopilotPanel({
     const classifications = useCopilotStore((s) => s.classifications);
     const status = useCopilotStore((s) => s.status);
     const error = useCopilotStore((s) => s.error);
+    const chunks = useCopilotStore((s) => s.chunks);
 
     // Grouped once per document rather than filtering inside the render tree,
     // so the cost stops scaling with document size on every keystroke elsewhere.
@@ -138,7 +139,6 @@ export function CopilotPanel({
 
     const { payload } = extraction.detection;
     const taggedOnly = taggedOnlyOverride ?? taggedCount > 0;
-    const pageLineCount = payload.filter((l) => l.page === pageNumber).length;
 
     return (
         <Shell>
@@ -146,23 +146,23 @@ export function CopilotPanel({
             <ContextForm />
 
             <div className="shrink-0 border-b p-4">
-                {/* ⚠ CURRENT PAGE ONLY. Hebrew output costs ~1 token per
-                    character, so a whole document's verdicts don't fit however
-                    long you wait. EXPLAINER §5.4. */}
+                {/* ⚠ THE WHOLE PAYLOAD. The page filter here was the §8.30
+                    workaround; chunk.ts replaces it. Putting a filter back means
+                    chunking one page and calling it a document. */}
                 <button
                     type="button"
                     disabled={status === "loading"}
                     onClick={() =>
                         void copilotStore
                             .getState()
-                            .runClassification(payload.filter((l) => l.page === pageNumber))
+                            .runClassification(payload, extraction.detection.geometry)
                     }
                     className="w-full rounded bg-black px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-40"
                 >
                     {status === "loading"
                         ? "Reading the form…"
                         : status === "done"
-                            ? `Read page ${pageNumber} again`
+                            ? "Read the form again"
                             : "What should I fill in?"}
                 </button>
 
@@ -175,14 +175,42 @@ export function CopilotPanel({
                     </p>
                 )}
 
-                {/* Names the work rather than showing a spinner: the request
-                    reports nothing until it returns, and an indicator that can't
-                    report progress is a lie about what is happening. */}
+                {/* Names the work AND reports progress. The old copy promised a
+                    minute for one page; the run is now several requests that land
+                    separately, and saying so is what makes partial results read
+                    as progress rather than as a half-broken answer. */}
                 {status === "loading" && (
                     <p className="mt-2 text-xs text-gray-500">
-                        Reading {pageLineCount} lines on page {pageNumber}. A page of Hebrew
-                        takes about a minute.
+                        Reading {payload.length} lines in {chunks.length} parts ·{" "}
+                        {chunks.filter((c) => c.state === "done").length} done. Answers
+                        appear as each part finishes.
                     </p>
+                )}
+
+                {/* ⚠ A FAILED CHUNK MUST BE VISIBLE. Silent omission reads as
+                    "nothing to do here", which is worse than an over-eager
+                    verdict — that one is at least dismissible. EXPLAINER §5.5. */}
+                {chunks.some((c) => c.state === "failed") && (
+                    <div className="mt-2 space-y-1">
+                        {chunks
+                            .filter((c) => c.state === "failed")
+                            .map((chunk) => (
+                                <div key={chunk.index} className="text-xs text-red-600">
+                                    Page {chunk.pages.join("–")} ({chunk.lineCount} lines)
+                                    couldn&apos;t be read. {chunk.error}{" "}
+                                    <button
+                                        type="button"
+                                        disabled={status === "loading"}
+                                        onClick={() =>
+                                            void copilotStore.getState().retryChunk(chunk.index)
+                                        }
+                                        className="underline disabled:opacity-40"
+                                    >
+                                        Retry
+                                    </button>
+                                </div>
+                            ))}
+                    </div>
                 )}
 
                 {/* classify.ts already writes these for a user — don't wrap them

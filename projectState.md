@@ -3,42 +3,50 @@
 **Phase 1 (editor): COMPLETE and stable.**
 **Phase 2 (AI copilot): COMPLETE and verified in both scripts, on three
 documents, in two builds.**
-**Deployed: https://pdf-copilot.netlify.app/**
+**Phase 2.5 (whole-document classification): LANDED, four clean runs.**
+**Deployed: https://pdf-copilot.netlify.app/** — ⚠ the deployed build PREDATES
+chunking (§16).
 
-**DEMO IS 19 AUGUST. Two working days left: 17, 18 — and the 18th is spare.**
+**The demo (19 August) has happened.** This document is now about what the
+project becomes next, not about surviving a date.
 
-**START HERE NEXT SESSION: §14.** Nothing in it is a feature or a fix; it is
-documentation, polish and rehearsal.
+**START HERE NEXT SESSION: §14.**
 
 Read §1–3 for what this is, §7 for verification status, §8 for findings that
-cost real time, §13 for generalisation limits, §15 for the demo plan, §16 for
-submission requirements.
+cost real time, §13 for generalisation limits, §17 for the two open goals.
 
-⚠ New this session — the two most consequential:
+⚠ New this session — the three most consequential:
 
-- **§8.39 — a THIRD form idiom.** Checkboxes as `❑` characters in the text
-  layer, no vector shapes at all. `literalBlanks` fired for the first time in
-  the project's history on the same document.
-- **§8.41 — a diagnostic log printed a filtered subset while reporting a
-  total**, and read as a silent data loss for three debugging rounds. Same
-  shape of mistake as §8.20.
+- **§8.42 — CHARACTER-BUDGET CHUNKING LANDED.** The whole document classifies
+  in 5 parallel requests. 40–42 verdicts across three pages against 20 for a
+  single page. §8.30's per-page workaround is gone.
+- **§8.43 — a chunk burned the FULL 8,000-token budget and emitted 54
+  characters.** Once in four runs. Chunking does not eliminate §8.40's failure
+  mode; per-chunk retry recovers it.
+- **§8.44 — rule 1's proportional floor was INCONCLUSIVE.** Chunk 0 returned
+  exactly 10 verdicts before and after the change. Recorded, not reverted.
 
-Also: the caption bug is fixed, the panel is restyled and dense, click-to-
-highlight is built, and the whole thing deploys as a static site.
+Also: **§8.30 is CORRECTED** — page 1 does not land comfortably inside the
+ceiling; it truncated once in three unchunked runs. And §8.45 records the one
+thing nobody has looked at since chunking: the markers on the page.
 
 ---
 
 ## 0. Status
 
-Everything on the pre-demo path is done. What remains is the explainer, a
-cleanup pass, a logo, the video, and rehearsal.
+**What works end to end:** the editor, extraction on four documents, and
+whole-document classification with parallel chunks, partial results, and
+per-chunk retry.
 
-**Known-unfixed, all deliberate:** one-page-per-request on dense Hebrew
-(§8.30, §8.40), two-column reading order (§8.21), `literalBlanks` granularity
-(§8.24). Each has a reason written down and each is safe to say out loud.
+**Known-unfixed, all deliberate:** two-column reading order (§8.21),
+`literalBlanks` granularity (§8.24), `hasWideGap` run-keying (§8.22), and the
+boundary search's blind spot for page breaks outside its window (§8.42). Each
+has a reason written down and each is safe to say out loud.
 
 **Untested:** an AcroForm PDF (skipped — §9.8), a document that fires the
-`hasEOL` guard (§8.15), a clean Chrome profile.
+`hasEOL` guard (§8.15), a clean Chrome profile, **Groq with chunking** (§17.2),
+**the tax-authority form through the chunked path**, and — most importantly —
+**the markers on screen since chunking landed** (§8.45).
 
 ---
 
@@ -61,10 +69,9 @@ This collapses that into one flow: the AI's answer and the place you act on it
 are the same interface, and the answer is tied to real coordinates instead of
 prose you have to translate.
 
-**Note the boundary, and state it in the demo (§9.4):** the copilot tells you
-what belongs in each field and marks where it goes. It does not type for you.
-Those are different claims, and the second is not needed for the first to be
-useful.
+**Note the boundary, and state it (§9.4):** the copilot tells you what belongs
+in each field and marks where it goes. It does not type for you. Those are
+different claims, and the second is not needed for the first to be useful.
 
 ## 3. Core architecture decisions
 
@@ -86,19 +93,23 @@ is needed regardless, so the cheap payload is free.
 **Native AcroForm rendering left untouched.** True AcroForms already render as
 interactive fields via pdf.js's AnnotationLayer. No test document has one.
 
-### 3.1 Discovery is text-driven, geometry only enriches ✅ VALIDATED ON THREE DOCUMENTS
+### 3.1 Discovery is text-driven, geometry only enriches ✅ VALIDATED ON THREE DOCUMENTS, AND SURVIVES CHUNKING
 
 The original plan made blank detection a **gate**: find the blank
 geometrically, then ask the model about it. That is wrong, and three
 independent documents disprove it.
 
 **The Hebrew fixture.** Section ב has NINE eligibility clauses and only EIGHT
-checkboxes — the clause beginning `התחלתי לעבוד במקום חדש` has no box drawn.
-**With the "started a new job in June 2026" context the model returns a verdict
-on that clause itself**, quoting its text and rejecting it on the arithmetic:
-new job ~3 months after leaving, not the 13 months required. It is also the
-ONLY verdict in the run with no `ref`, because it is the only line with no
-detected field. Reproduced on **five consecutive runs**.
+checkboxes — the clause beginning `התחלתי לעבוד במקום חדש` (line **p1l25**) has
+no box drawn. **With the "started a new job in June 2026" context the model
+returns a verdict on that clause itself**, quoting its text and rejecting it on
+the arithmetic: new job ~3 months after leaving, not the 13 months required. It
+is also the ONLY verdict in the run with no `ref`, because it is the only line
+with no detected field. Reproduced on **five consecutive runs** pre-chunking.
+
+✅ **SURVIVES CHUNKING: 7 of 8 chunked runs**, plus 2 of 2 unchunked runs this
+session. The single miss was the run that stopped at 9 verdicts (§8.44). See
+§8.42 for why the boundary search matters here.
 
 **W-9 (§8.17).** The form draws no rectangles at all. Line 1, "Name of
 entity/individual", has no detectable affordance of any kind. **The model
@@ -123,16 +134,22 @@ Preserve that property. It is the reason the risky parts are deletable.
 - **Coordinates never go.** `classify.ts`'s `projectLines` re-projects each
   line field by field rather than spreading it, so a coordinate added to
   `PayloadLine` later cannot silently start being uploaded.
-  ⚠ **`projectLines` is shared with `ask.ts`** and is the ONLY serialisation of
-  document data in the codebase. One function, one audit. Do not write a
-  second one.
-- **Cell counts DO go**, because they change the answer. ✅ Confirmed live: a
-  six-cell date returns `120385` (DDMMYY, not DDMMYYYY), a nine-cell ID returns
-  `039274865` (§8.32).
+  ⚠ **`projectLines` is shared with `ask.ts` AND `chunk.ts`** and is the ONLY
+  serialisation of document data in the codebase. One function, one audit. Do
+  not write a second one. `chunk.ts` measures line sizes THROUGH it rather than
+  off `PayloadLine` directly, so a property that is held but never uploaded
+  cannot inflate the estimate.
+- **Cell counts DO go**, because they change the answer. ✅ Confirmed live on
+  every run: a six-cell date returns `120385` (DDMMYY, not DDMMYYYY), a
+  nine-cell ID returns `039274865` (§8.32).
 - **Field refs DO go** (§8.27). A ref is `"p1l17f0"` — a line index and a field
   index. No coordinate and nothing derived from one.
 - **Absence is NEVER asserted.** A line carries a tag or carries nothing, and
   nothing means _unknown_. System prompt rule 2.
+- ⚠ **Chunk boundaries are chosen USING geometry, and geometry still does not
+  go.** `chunkPayload` reads `FieldGeometry.lineRect.y` to prefer section
+  breaks, but what it produces is an INDEX into the payload. Nothing derived
+  from a coordinate reaches the model.
 
 **Client-side only, never serialised** — all on `FieldGeometry`: `markRect`,
 `cells`, `fromDrawnShape`, `source` (§8.20), `dir` (§8.37), `lineRect` (§9.4).
@@ -140,9 +157,19 @@ Preserve that property. It is the reason the risky parts are deletable.
 ### 3.3 Two builds, one source
 
 ```
-npm run build       → dist/      Chrome extension (crx plugin + manifest)
-npm run build:web   → dist-web/  static site, then scripts/flatten-html.mjs
+npm run dev -- --mode web   → localhost; entry is /src/viewer/index.html
+npm run build               → dist/      Chrome extension (crx plugin + manifest)
+npm run build:web           → dist-web/  static site, then scripts/flatten-html.mjs
+npm run typecheck           → tsc --noEmit
 ```
+
+⚠ **`build:web` does NOT run `tsc`** — only `build` does. Run `typecheck`
+explicitly before deploying.
+
+⚠ **In dev there is no flatten step.** Vite writes the entry HTML mirroring its
+source path, so `/` is a 404 and the page lives at `/src/viewer/index.html`.
+Plain `npm run dev` also keeps the crx plugin loaded — use `--mode web` for a
+clean page with the `localStorage` branch.
 
 The **only** environment-specific file is `copilot/storage.ts`: it branches at
 runtime on `chrome.runtime?.id` and provides `readStored` / `writeStored` /
@@ -156,13 +183,37 @@ change, check the network tab before the code.**
 
 `vite.config.ts` branches on `--mode web` and drops only the crx plugin.
 
+### 3.4 Chunks own a disjoint set of line ids ⚠ NEW, AND IT REMOVES A WHOLE CLASS OF BUG
+
+Each chunk is responsible for a slice of the payload. It is also SENT two lines
+either side as context, in a separately labelled section of the message, and
+told not to answer for them.
+
+`parseResponse` builds its id set from the chunk's **owned** lines only, so a
+verdict for a context line is dropped by the same mechanism that drops an
+invented id. **Two chunks can therefore never return a verdict for the same
+line** — which means merging results into the store is a spread with no
+conflict rule, no dedup, and no last-write-wins ambiguity to get wrong.
+
+Preserve that. Widening `parseResponse`'s input to everything that was sent
+puts the merge problem straight back.
+
+⚠ **Context lines go in their OWN labelled section, never mixed in.** Mixed in,
+the model answers for them too, and every such verdict is output tokens spent on
+a row that gets discarded — the exact cost chunking exists to control.
+
+⚠ **Chunks carry no preamble of their own.** `buildUserMessage` already puts the
+user's two context answers in every request, and "Severance withdrawal form —
+my employer's pension provider sent it" does that job better than the first few
+lines of page one, which on a two-column form is a scrambled masthead (§8.21).
+
 ---
 
-## 4. Storage & security (know this cold for demo day)
+## 4. Storage & security (know this cold)
 
 Everything except the API key is in-memory and gone on tab close or refresh.
-That includes the two context answers **and the whole question thread**, which
-are the most personal things in the app.
+That includes the two context answers, **the whole question thread**, and now
+**the chunk list** — which holds document text.
 
 - **No database anywhere.**
 - ⚠ **THE STORAGE CLAIM IS BUILD-DEPENDENT AND THEY ARE NOT THE SAME.**
@@ -172,8 +223,9 @@ are the most personal things in the app.
   the right sentence per build so the UI can't overclaim — rehearse the WEB
   version, since that's the link people click.
 - ⚠ **`persist()` takes `StoredCredentials`, not a partial state.** That
-  signature is the only thing keeping the context answers and the ask thread
-  off disk. Widening it breaks the privacy claim and nothing would flag it.
+  signature is the only thing keeping the context answers, the ask thread and
+  the chunk list off disk. Widening it breaks the privacy claim and nothing
+  would flag it.
 - **Never log the API key**, including while debugging. No file in `copilot/`
   logs it, including error paths and the §8.38 diagnostics. Keep it that way.
 - **Minimal `host_permissions`** in the extension: the three provider APIs.
@@ -216,7 +268,7 @@ both correct), unsaved-changes warning.
 **Known drift, deliberately deferred:** annotation components live in
 `viewer/`, not `editor/`. Also `editor/export.ts` now imports `assetUrl` from
 `copilot/storage.ts`, crossing a layer boundary — `assetUrl` arguably belongs
-in `state/`. Cosmetic; move it during the cleanup pass if convenient.
+in `state/`. Cosmetic; move it during a cleanup pass if convenient.
 
 ### 5.1 Invariants that must not be broken
 
@@ -262,8 +314,8 @@ function takes five arguments, so the patch needs two casts and looks like
 cruft. The comment is what saves it.
 
 ✅ **VERIFIED IN ADOBE READER** on the web build: Hebrew plus digits export in
-correct order. This closes §10's last editor item and matters because the
-copilot hands the user `039274865` to type.
+correct order. This matters because the copilot hands the user `039274865` to
+type.
 
 ### 6.2 RTL export alignment
 
@@ -364,11 +416,12 @@ Because the layer is transparent in select mode, deselect-on-background-click
 is a **document-level** listener identifying background by exclusion: anything
 not inside `[data-annotation-id]` or `[data-editor-chrome]`.
 
-⚠ **`CopilotPanel`, `ContextForm` and the `AskBox` question field all sit
-inside `Shell`, which carries `data-editor-chrome`.** Both branches of
-`ContextForm` (expanded and collapsed) carry it too. Without it, every click in
-the panel — and every keystroke in the API key field or the question box —
-deselects whatever annotation the user is holding.
+⚠ **`CopilotPanel`, `ContextForm`, the `AskBox` question field and the new
+per-chunk Retry buttons all sit inside `Shell`, which carries
+`data-editor-chrome`.** Both branches of `ContextForm` (expanded and collapsed)
+carry it too. Without it, every click in the panel — and every keystroke in the
+API key field or the question box — deselects whatever annotation the user is
+holding.
 
 **Everything is `click`, never `pointerdown`, at the layer level.** Pointerdown
 fires before an open textarea's blur, so the new box's `editingId` gets cleared
@@ -402,11 +455,12 @@ Scroll doesn't affect copilot correctness — markers anchor to page plus
 coordinates either way. It affects _discoverability_.
 
 **Consequence:** the copilot panel is a navigable list; clicking a row sets
-`pageNumber` and now also highlights the line on the page (§9.4). ✅ Built.
+`pageNumber` and also highlights the line on the page (§9.4). ✅ Built.
 
 ✅ **Scanned / image-only PDFs are editor-only, no copilot — TESTED.**
 `run-extraction.ts` returns `readable: false`, `smoke.ts` handles a zero-line
-document without a special case, and the panel says so. The editor half was
+document without a special case, and the panel says so. `chunkPayload` returns
+`[]` on an empty payload, also without a special case. The editor half was
 verified too: text, signature and export all work on a photo-of-a-form PDF.
 
 ---
@@ -421,25 +475,33 @@ verified too: text, signature and export all work on a photo-of-a-form PDF.
 | `extract-geometry.ts`        | operator list → checkboxes, combs, dashed leaders. Document-level. Never throws.    |
 | `detect-field.ts`            | joins the two; emits model payload (no coordinates) + client map (coordinates only) |
 | `run-extraction.ts`          | orchestrates the three, owns the failure policy, calls `smokeReport`                |
+| **`chunk.ts`**               | **§8.42 — partitions the payload by character budget. Pure, synchronous.**          |
 | `verify.ts`                  | dev-only; asserts the §7.2 table. Filename-gated to the fixture.                    |
 | `smoke.ts`                   | generic extraction report for ANY document. No assertions. §13.3                    |
 | `provider.ts`                | the ONE place that talks to a provider. Config, request shapes, timeout, errors     |
-| `classify.ts`                | §9.3 — prompt, `projectLines`, JSON parsing, id/ref validation                      |
+| `classify.ts`                | §9.3 — prompt, `projectLines`, `classifyChunk`, JSON parsing, id/ref validation     |
 | `ask.ts`                     | §9.7 — follow-up questions: prompt, history flattening, prose out                   |
-| `copilotStore.ts`            | provider, key, context answers, classifications, ask thread                         |
+| `copilotStore.ts`            | provider, key, context answers, **the chunk runner**, classifications, ask thread   |
 | `storage.ts`                 | §3.3 — the only environment-specific file. Storage backend + `assetUrl`.            |
 | `dev.ts`                     | `COPILOT_DEV` — §8.38                                                               |
 | `ContextForm.tsx`            | provider dropdown, masked key field, two free-text questions; collapses after a run |
-| `CopilotPanel.tsx`           | field list, verdicts, counts strip, waiting state, degraded notices, `AskBox`       |
+| `CopilotPanel.tsx`           | field list, verdicts, counts strip, **chunk progress and retry**, `AskBox`          |
 | `viewer/GeometryOverlay.tsx` | dev-only. Every rect in the geometry map, coloured by `source`. `g` cycles.         |
 | `viewer/VerdictMarkers.tsx`  | §9.4. Green markers on `fill` verdicts + the amber focus band. Read-only.           |
 
 ⚠ **The file is `detect-field.ts`, singular.** Don't grep for the plural.
 
-### 7.2 VERIFICATION STATUS ✅ CONFIRMED IN BOTH BUILDS
+⚠ **`chunk.ts` imports `projectLines` from `classify.ts` as a VALUE;
+`classify.ts` imports `Chunk` back as a TYPE ONLY.** Type imports are erased at
+build, so the dependency only runs one way. Making that a value import closes a
+real runtime cycle.
+
+### 7.2 VERIFICATION STATUS ✅ UNCHANGED BY CHUNKING
 
 All numbers reproduce in-browser on pdfjs-dist 6.2.108 in the extension build
 **and on the deployed web build**, matching the Node baseline exactly.
+`verify.ts` passes every row after the chunking work — extraction was not
+touched.
 
 | Check                      | Expected                                    | Status |
 | -------------------------- | ------------------------------------------- | ------ |
@@ -454,6 +516,24 @@ All numbers reproduce in-browser on pdfjs-dist 6.2.108 in the extension build
 | `HSBC` flagged?            | **NO**                                      | ✅     |
 | Tagged lines               | 35 of 124                                   | ✅     |
 | `markOffset`               | 2.75pt calibrated                           | ✅     |
+
+**Chunk partition baseline — Hebrew fixture, budget 4000:**
+
+```
+124 lines · 16336 chars · budget 4000 → 5 chunks
+  chunk 0: 30 lines (p1l0–p1l29)  · page 1   · 3525 owned / 4105 sent · cut gap  4.2pt
+  chunk 1: 27 lines (p1l30–p2l4)  · page 1,2 · 3745 owned / 4441 sent · cut gap  1.2pt
+  chunk 2: 28 lines (p2l5–p2l32)  · page 2   · 3626 owned / 4281 sent · cut gap 43.0pt
+  chunk 3: 24 lines (p2l33–p3l8)  · page 2,3 · 3331 owned / 4140 sent · cut gap  8.0pt
+  chunk 4: 15 lines (p3l9–p3l23)  · page 3   · 2109 owned / 2578 sent
+```
+
+⚠ **p1l25 — the untagged clause — sits inside chunk 0 with four lines of
+margin.** That margin is the thing to re-check after ANY change to
+`DEFAULT_BUDGET_CHARS`, `BOUNDARY_WINDOW`, or line splitting. Line ids shift on
+re-extraction (§8.14), so re-measure rather than trusting the number: a
+temporary `payload.find((l) => l.text.includes("התחלתי לעבוד"))` logged next to
+the chunk report answers it in one reload.
 
 **W-9 baseline (2-page trimmed copy), via `smoke.ts`:**
 
@@ -476,6 +556,10 @@ boxes: 0 · combs: 3 · rules: 1
 lineSource: eol · reading order correct · geometryOk: true · readable: true
 ```
 
+⚠ **This document has never been run through the chunked path.** It is the one
+that failed completely before (§8.40) and is the strongest evidence chunking
+was the right fix. Highest-value untested claim; costs one run.
+
 **Scan/photo baseline:** `1 page · 0 lines · 0 tagged`, `readable: false`,
 `geometryOk: true` (geometry ran fine and found nothing — distinguishable from
 §8.5's failure mode, which sets `ok: false`).
@@ -489,6 +573,8 @@ lineSource: eol · reading order correct · geometryOk: true · readable: true
 - **RTL — Hebrew fixture.** Marks sit on the correct side (right of the label),
   and coverage is visibly denser, as expected from 20 checkboxes, 12 leaders
   and 5 combs against 8 boxes and no rectangles.
+
+⚠ **NOT RE-CHECKED SINCE CHUNKING. See §8.45.**
 
 ---
 
@@ -692,8 +778,7 @@ line id.** `hasWideGap` is the remaining one and is deliberately unfixed.
 
 `extract-geometry.ts` exports `combCellRect` (single rect) and
 `detect-field.ts` has a private `cellRects` (array) doing the same job. An
-exported function is never "unused", so nothing will flag it. **Low priority —
-candidate for the cleanup pass.**
+exported function is never "unused", so nothing will flag it. **Low priority.**
 
 ### 8.14 ⚠⚠ THE CONTENT STREAM IS NOT IN READING ORDER
 
@@ -710,7 +795,8 @@ tax-authority form.
 re-extraction. Payload and geometry are built from the same array in one pass,
 so nothing breaks — but ids noted in an old session are stale, classifications
 must never be cached across a re-extraction, and `App` clears `focusedLineId`
-in `openFile` for the same reason.
+in `openFile` for the same reason. **The chunk runner's run token (§8.42)
+exists for this reason too.**
 
 ### 8.15 ⚠ The `hasEOL` guard — three revisions, and why
 
@@ -740,6 +826,11 @@ misplaced on a non-InDesign PDF, look here first.
 `lineSource` and warns loudly if it ever says `"clustered"` — that remains the
 single most valuable unclaimed result.
 
+✅ **`chunk.ts` now carries a SECOND detector for the same failure.** A single
+line whose serialised size exceeds the whole character budget is what a failed
+line split looks like from there, and it warns by name and tells you to check
+`lineSource`. Two independent signals for the highest-risk unknown.
+
 ### 8.16 The corruption rule must be gated by document script
 
 §8.4's rule flagged `SaaS`, `JavaScript`, `PayPal`, `macOS`, `iPhone` — 8
@@ -767,16 +858,21 @@ boundary probably needs the model, not more geometry.
 
 See §8.39 for the three-idiom table.
 
-### 8.18 Groq free tier cannot fit a Hebrew document
+### 8.18 Groq free tier cannot fit a Hebrew document — ⚠ SUPERSEDED BY §8.42
 
-The fixture payload is 12,266 JSON characters, 6,159 of them Hebrew — roughly
-one token per character on Llama's tokenizer, so ~8,200 input tokens with the
-system prompt. Groq's free tier caps `llama-3.3-70b-versatile` at 12,000 TPM
-and **counts `max_completion_tokens` toward the estimate before the request
-runs**: `Limit 12000, Requested 13541`.
+The unchunked fixture payload is 12,266 JSON characters, 6,159 of them Hebrew —
+roughly one token per character on Llama's tokenizer, so ~8,200 input tokens
+with the system prompt. Groq's free tier caps `llama-3.3-70b-versatile` at
+12,000 TPM and **counts `max_completion_tokens` toward the estimate before the
+request runs**: `Limit 12000, Requested 13541`.
 
-`maxTokens` is per-provider in `PROVIDER_CONFIG`: 8000 Anthropic/OpenAI, 3000
-Groq. **Groq is for pipeline testing on Latin documents.**
+`maxTokens` was per-provider in `PROVIDER_CONFIG` — 8000 Anthropic/OpenAI, 3000
+Groq — and is now also derived per chunk (§8.42).
+
+⚠ **Chunking changes this from "impossible" to "slow".** Groq's 3,000-token
+ceiling gives a 1,500-char budget, so the fixture becomes ~11 chunks at
+concurrency 1 — roughly two requests a minute against the TPM cap.
+**UNTESTED.** See §17.2.
 
 ### 8.19 Provider notes
 
@@ -787,11 +883,14 @@ Groq. **Groq is for pipeline testing on Latin documents.**
 - **`fetch` rejects with `TypeError` for both network failure and CORS.** In the
   extension that usually means a missing `host_permissions` entry; Chrome does
   not apply manifest permission changes on hot reload.
-- Model names live in ONE place, `PROVIDER_CONFIG` in `provider.ts`. **VERIFY
-  ON DEMO MORNING.** Currently `claude-sonnet-5`.
-- ⚠ **`stop_reason` is logged** when it isn't `"end_turn"` (§8.38). Keep it — it
-  distinguished "ran out of room" from "chose to stop" on three separate
-  occasions (§8.34, §8.40).
+- Model names live in ONE place, `PROVIDER_CONFIG` in `provider.ts`. Currently
+  `claude-sonnet-5`, ✅ verified current this session.
+- ⚠ **`stop_reason` is logged** when it isn't `"end_turn"`, and now prints
+  **`max_tokens sent` and `output_tokens used` alongside it**. Keep all three.
+  `stop_reason` alone says the ceiling was hit; it does not say where the
+  ceiling was, and that addition identified §8.43 in one run instead of three
+  competing theories. It has now distinguished "ran out of room" from "chose to
+  stop" on four separate occasions (§8.34, §8.40, §8.43).
 
 ### 8.20 ❌ CORRECTED — `literalBlanks` had NEVER fired
 
@@ -830,6 +929,13 @@ into column bands, which needs a rule for when a page IS two-column — and
 getting that wrong scrambles a single-column form, the common case.
 `page.getStructTree()` remains the correct answer for tagged PDFs. Deferred.
 
+⚠ **New consequence under chunking:** `boundaryScore` assumes consecutive
+payload lines are vertically adjacent. On an interleaved page they are not, so
+the vertical gaps it measures are meaningless and cut points there are
+effectively arbitrary. Not a regression — placement is still unaffected — but
+worth knowing before reading a W-9 boundary report and concluding the search is
+broken.
+
 ### 8.22 ✅ FIXED — several checkboxes on one line
 
 W-9 line 3a extracts as a SINGLE line carrying five options with five drawn
@@ -848,8 +954,7 @@ same edit (§8.10).
 
 ✅ **`labelRun` now also verified on a Hebrew multi-option row** — the
 tax-authority form's income table has `אין הכנסות ☐ / יש הכנסות ☐` twice on one
-row, and the model separated applicant from spouse correctly (§8.39). This was
-§13.2's one untested item.
+row, and the model separated applicant from spouse correctly (§8.39).
 
 ⚠ **`hasWideGap` was NOT made run-keyed.** It still emits one `writeIn` per line
 however many gaps it finds, so line 3a carries a sixth field overlapping the
@@ -916,10 +1021,15 @@ measured ink over calculated position (§9.4).
   check would accept `p1l7f0` returned against `p1l3`. An invalid ref **strips
   the ref, it does not drop the row**.
 
-⚠ **REF EMISSION IS HIGH-VARIANCE.** Measured across runs on the same build and
-document: 19/20, 16/20, 5/21, 9/9. It swings with the context, not the code.
-Consequence: `resolveRect`'s ambiguity path (rule 3) fires or doesn't depending
-on the run. Both paths have now been exercised clean.
+⚠ **REF EMISSION IS HIGH-VARIANCE, AND CHUNKING MADE IT WORSE.** Previously
+measured across runs on the same build and document: 19/20, 16/20, 5/21, 9/9.
+Under chunking, per chunk across four runs: chunk 0 gave 5/10, 8/10, 5/10,
+9/10; chunk 1 gave 10/14, 4/16, 16/16, 10/14; chunk 2 gave 5/5, 2/5, 0/4, 2/5.
+
+Consequence: `resolveRect`'s ambiguity path (rule 3 — draw nothing) fires or
+doesn't depending on the run, so **the same document can show a different number
+of green marks run to run.** Both paths have been exercised clean, but this has
+not been looked at on screen since chunking. See §8.45.
 
 Absent ref degrades to pre-§8.22 behaviour, so §9.3's tested passes remain the
 floor.
@@ -931,7 +1041,9 @@ state, ZIP) getting no verdict though line 5 (Address) did. Asked directly in
 the question box, the model answered correctly.
 
 ⚠ **Silent omission is worse than over-eagerness:** an over-eager verdict is
-visible and dismissible, a missing one looks like "nothing to do here."
+visible and dismissible, a missing one looks like "nothing to do here." **This
+is why a failed chunk must render an error and a Retry button rather than
+quietly leaving a hole (§9.1).**
 
 ✅ Root cause was prompt weakness, not model capacity — fixed by §8.35.
 
@@ -941,7 +1053,7 @@ Marks land right of the label on RTL lines; coverage visibly denser than the
 W-9's. The 9-cell `מס' הזהות` comb numbers left to right, so cell 0 holds the
 LAST digit (§8.11).
 
-### 8.30 ⚠ The OUTPUT ceiling is the binding constraint on Hebrew
+### 8.30 ⚠ The OUTPUT ceiling — ❌ PARTIALLY CORRECTED, and the workaround is GONE
 
 Full fixture, 124 lines, Anthropic: 8,000 tokens / 90s → timed out. 4,000 →
 truncated mid-JSON. 8,000 / 180s → generated in ~100s, still truncated.
@@ -950,31 +1062,39 @@ truncated mid-JSON. 8,000 / 180s → generated in ~100s, still truncated.
 per character, and 124 verdicts with prose reasons do not fit in 8,000 tokens
 regardless of how long you wait.
 
-**Workaround in place: classify the CURRENT PAGE only.** `CopilotPanel` passes
-`payload.filter((l) => l.page === pageNumber)`. Page 1 is 52 lines and lands
-comfortably inside the ceiling.
+❌ **THE CLAIM THAT PAGE 1 "LANDS COMFORTABLY" WAS WRONG.** Measured this
+session: three unchunked runs of page 1 alone gave **2,553 chars truncated**,
+then 3,636 and 3,390 complete. It lands NEAR the ceiling and occasionally over.
+"Comfortable" is exactly the word that would stop someone chunking a page later,
+which is why the correction matters more than the number.
 
-⚠ **Pages are a bad unit — see §8.40.** A dense single Hebrew page can exceed
-the ceiling on its own, and per-page chunking has no smaller fallback for it.
+✅ **The per-page workaround is REMOVED.** `CopilotPanel` no longer filters by
+page; `runClassification` takes the whole payload and `chunkPayload` partitions
+it. See §8.42.
 
-⚠ **`CLASSIFY_TIMEOUT_MS` is 180_000.** A full Hebrew page takes 60–100 seconds.
-The panel now shows a waiting state naming the page and line count (§9.1).
+⚠ **`CLASSIFY_TIMEOUT_MS` is still 180_000** and is now too generous — a chunk
+generates in a fraction of that, and under concurrency a hung request holds a
+slot for its whole timeout. Lower it against a measured chunk duration.
 
-### 8.31 §3.1's headline claim — CONFIRMED, and now directly
+### 8.31 §3.1's headline claim — CONFIRMED, and it survives chunking
 
 First run (no new job): the untagged clause got no verdict — defensible, since
 an irrelevant clause is fair to omit, but it meant the claim was unproven for
 two sessions.
 
-With "started a new job in June 2026" the model now returns **a verdict on the
-clause itself**, five consecutive runs, quoting its text and rejecting it on the
-13-month condition. Stronger than the original evidence, which was the model
-reasoning about it while classifying a _neighbouring_ clause.
+With "started a new job in June 2026" the model returns **a verdict on the
+clause itself**, quoting its text and rejecting it on the 13-month condition.
+Stronger than the original evidence, which was the model reasoning about it
+while classifying a _neighbouring_ clause.
+
+**Counts: 5 consecutive runs pre-chunking, 2 of 2 unchunked runs this session,
+and 7 of 8 chunked runs.** The single miss was the run that stopped at 9
+verdicts before the rule 1 change (§8.44).
 
 ⚠ **Check the claim on the run you are about to demonstrate.** One badly chosen
-context makes the demo's best line unsupportable.
+context makes the best line unsupportable.
 
-### 8.32 ✅ The language rule, verified
+### 8.32 ✅ The language rule, verified — and it holds under chunking
 
 Fixture page 1, Anthropic, context carrying real personal data:
 
@@ -984,17 +1104,28 @@ Fixture page 1, Anthropic, context carrying real personal data:
 | ID         | `039274865` | 9 digits into a 9-cell comb                                  |
 | Birth date | `120385`    | DDMMYY into a 6-cell comb, not DDMMYYYY                      |
 
-Every reason in English. Hebrew terms preserved inline where the term IS the
-concept (`פיצויים`, `קצבה מוכרת`) rather than translated. ✅ §3.2's cell-count
-argument confirmed at the same time.
+All three correct in every chunked run. Every reason in English. Hebrew terms
+preserved inline where the term IS the concept (`פיצויים`, `קצבה מוכרת`) rather
+than translated. ✅ §3.2's cell-count argument confirmed at the same time.
 
-### 8.33 The language rule leaked intermittently — fixed by §8.35
+### 8.33 The language rule leaked intermittently — fixed by §8.35, and it leaks again under chunking
 
 Two of five reasons came back in Hebrew on exactly the rows whose reasoning
 quoted the form's Hebrew text; a later run had all five in Hebrew on the same
 build. English and Hebrew alternated across identical builds.
 
 **Lesson that outlived the bug: one pass proves nothing about a prompt rule.**
+
+⚠ **A NEW LEAK, IN THE OPPOSITE DIRECTION.** One chunked run returned ENGLISH
+`value_or_instruction` values on a Hebrew form — "Consent to receive additional
+marketing from Harel group and partners", "License holder's name/number and
+identification confirmation", "Signature of license holder". A different run
+returned `"n/a"` as the value on five rows. Once each in eight runs.
+
+Reasons stayed English correctly throughout, so the CRITICAL block is
+half-working: it holds the `reason` side and not the `value_or_instruction`
+side. **Not yet addressed** — deliberately, so the rule 1 change (§8.44) could
+be measured alone. When it is addressed, try MOVING before rewriting (§8.35).
 
 ### 8.34 The capacity theory was WRONG — a recorded wrong turn
 
@@ -1027,6 +1158,9 @@ of 8 drifted on 2 of 5 rows; stated after the schema under its own heading it
 has held on every run since. **When a prompt rule is being ignored, try MOVING
 it before rewriting it.** Do not tidy the prompt's structure.
 
+⚠ Rule 1's floor was later changed for chunking, with an inconclusive result —
+§8.44. Everything else here is untouched.
+
 ### 8.36 ✅ FIXED — the store collapsed multi-field verdicts
 
 `runClassification` built `new Map(...map((c) => [c.id, c]))`, keyed by LINE id.
@@ -1037,8 +1171,11 @@ as long as classifications had existed.
 **Fix:** key on `c.ref ?? c.id`. ✅ Three markers now render on that row.
 
 ✅ **The panel side is fixed too:** `CopilotPanel` builds its own line-keyed
-index of ARRAYS (`byLine`) and renders one `VerdictBlock` per verdict. It also
-replaced an O(rows × verdicts) scan.
+index of ARRAYS (`byLine`) and renders one `VerdictBlock` per verdict.
+
+✅ **That keying is also what makes the chunk runner's merge free** — the store
+key is already unique per field, and chunks own disjoint ids (§3.4), so merging
+is a spread.
 
 **Third occurrence of §8.12's line-vs-run bug** — see the rule there.
 
@@ -1046,7 +1183,8 @@ replaced an O(rows × verdicts) scan.
 
 **Rule 9 does not hold consistently.** One run returned Hebrew labels on every
 checkbox skip; the next returned empty strings throughout, same prompt and
-context. **Do not depend on the model for captions.**
+context. **Do not depend on the model for captions.** Confirmed again this
+session by the `"n/a"` values (§8.33).
 
 **Caption overflow, fixed with three changes** in `VerdictMarkers.Marker`:
 
@@ -1061,9 +1199,9 @@ context. **Do not depend on the model for captions.**
 
 Plus the parent clips, so nothing can escape the page.
 
-**`markerLabel` now branches on field kind:** checkbox → the field's `label`
-wins (the action is a tick, the content is worthless); cells/writeIn → the
-model's value wins (`039274865` is the point). Each falls back to the other.
+**`markerLabel` branches on field kind:** checkbox → the field's `label` wins
+(the action is a tick, the content is worthless); cells/writeIn → the model's
+value wins (`039274865` is the point). Each falls back to the other.
 
 **And a duplicate React key was fixed** — `key={verdict.id}` collided for three
 verdicts on one line. Now `ref ?? id`. Fourth head of §8.12.
@@ -1076,15 +1214,21 @@ unpacked extension loaded from `dist/` is a production build. This cost real
 time on four separate occasions.
 
 ✅ **FIXED:** `copilot/dev.ts` exports `COPILOT_DEV`, a real runtime constant,
-used in `run-extraction.ts`, `classify.ts` (both the dropped-classification
-warning and the invalid-ref warning) and `copilotStore.ts`.
-⚠ **Set it to `false` before the demo** — not for correctness, but `smokeReport`
-walks every line of every page and a console full of it on stage is noise.
+used in `run-extraction.ts`, `classify.ts`, `chunk.ts` and `copilotStore.ts`.
+⚠ **Set it to `false` before deploying** — `smokeReport` walks every line of
+every page and the chunk report adds two lines per chunk.
 
-**Logs worth keeping:** `smokeReport(result)`; `[copilot] N verdicts, M with a
-ref`; `[copilot] raw response: N chars` and `raw: …`; `[copilot] stop_reason` in
-`callAnthropic` when it isn't `end_turn`. None touches the API key. Keep it
+**Logs worth keeping:** `smokeReport(result)`; the chunk partition report;
+`[copilot] chunk N: X verdicts, Y with a ref`; `[copilot] raw response: N chars`
+and `raw: …`; and `stop_reason` with `max_tokens sent` and `output_tokens used`
+in `callAnthropic` when it isn't `end_turn`. None touches the API key. Keep it
 that way (§4).
+
+⚠ **`chunkPayload` is currently called inside `runExtraction`'s try/catch.** If
+it ever throws, `runExtraction` returns `null` and the panel says it couldn't
+read the document — a dev-only diagnostic presenting as an unreadable PDF.
+`smokeReport` has the same exposure and has been fine. Wrap separately if it
+ever bites.
 
 **A separate trap: a stale bundle looks exactly like broken code.** Check the
 bundle hash in the console before believing a result.
@@ -1111,10 +1255,11 @@ run. §8.8's thresholds were right all along.
 
 ✅ **The copilot works on it.** Every checkbox option got a verdict with zero
 geometry behind them, including the two-column income table, and `labelRun`
-correctly separated the applicant's column from the spouse's — closing §13.2's
-last untested item.
+correctly separated the applicant's column from the spouse's.
 
-⚠ **But classification hits the ceiling — see §8.40.**
+⚠ **But classification hit the ceiling — see §8.40 — and it has NOT been retried
+since chunking landed.** That retry is the single highest-value test
+outstanding.
 
 ### 8.40 ⚠ TWO truncation modes, and pages are the wrong chunking unit
 
@@ -1134,15 +1279,10 @@ shorten the values and fit was wrong. Same mistake as §8.34 — reasoning about
 token budgets instead of measuring them.
 
 **The structural point: §8.30's per-page workaround has no smaller unit for a
-one-page form.** The fix is chunking by CHARACTER BUDGET, not by page:
-`JSON.stringify(projectLines(chunk)).length`, capped around 2,500, fired in
-parallel with a concurrency cap of 3–4, merged into the store as each returns
-(the store is already keyed by `ref ?? id`, so merging is nearly free, and the
-panel renders whatever is in the map). That also gives partial results while
-later chunks run, and a failed chunk costs one chunk instead of the page.
+one-page form.** The fix is chunking by CHARACTER BUDGET, not by page.
 
-**Not before the demo** — it rewrites the one call everything depends on.
-Deferred to §9.9.
+✅ **THE FIX LANDED — see §8.42.** And ⚠ **the failure did not disappear** —
+see §8.43.
 
 ⚠ **Embeddings/RAG do NOT apply here.** The input already fits (~7,700 tokens
 against a 200k window); retrieval would re-create the gated design §3.1
@@ -1158,9 +1298,9 @@ ${withRef.length} with a ref` — and then logged **`withRef`**, not
 So a run with 20 verdicts, 19 of them carrying a ref, printed a header saying 20
 and an array of 19. The one missing entry was always the ref-less one — which,
 on this document, is the `התחלתי לעבוד` clause, the single most important
-verdict in the demo. **It read as a targeted silent drop for three debugging
-rounds.** Two wrong theories were built on it (a hallucinated line id, then a
-store filter) before the log itself was suspected.
+verdict. **It read as a targeted silent drop for three debugging rounds.** Two
+wrong theories were built on it (a hallucinated line id, then a store filter)
+before the log itself was suspected.
 
 **Fixed:** log `result.classifications`. The ref count is already in the string.
 
@@ -1168,13 +1308,162 @@ store filter) before the log itself was suspected.
 test it. **A diagnostic that prints a filtered view must not report an unfiltered
 count.**
 
+✅ **Applied again this session.** `chunk.ts`'s report prints
+`ownedChars / sentChars` labelled, because printing only the larger figure next
+to the budget made every chunk read as over its limit when none of them was.
+And `reportChunks`'s doc comment says explicitly that it does NOT print the best
+gap available in the window — because it cannot, and a comment wider than its
+output is how a false conclusion survives a session.
+
+### 8.42 ✅✅ CHARACTER-BUDGET CHUNKING — the whole document, in parallel
+
+**The shape.** `chunkPayload(payload, geometry, { budgetChars })` partitions the
+payload into chunks whose OWNED lines are disjoint. Each is also sent two lines
+either side as labelled context it must not answer for (§3.4). The store runs
+them with a concurrency cap, merges verdicts as each lands, and tracks per-chunk
+state so one failure costs one chunk.
+
+**Results, Hebrew fixture, four runs:** 5 chunks, **40–42 verdicts across three
+pages** against 20 for a single page unchunked. Chunks land out of order.
+Partial results render as each arrives. No rate limiting on Anthropic at
+concurrency 4.
+
+**Where to cut.** Not at exactly the budget: within the last fifth of it, take
+the boundary with the largest vertical gap between consecutive lines, because a
+wide gap is a section break and a section break is where the model loses least
+by not seeing what follows. Page changes score `Infinity`. Scale-free by
+construction — it compares gaps within one page against each other and never
+against a threshold, so it is not a tuning knob (§13.1).
+
+⚠ **THE BUDGET IS 4000 AND 2500 WAS TRIED FIRST AND FAILED STRUCTURALLY.** The
+fixture's eligibility clauses run ~240 serialised characters each, so nine of
+them is ~2,200 — at 2,500 the section could survive intact only if a chunk began
+exactly on its first clause. A cut through it was close to forced, and that
+section is the one whose internal contrast produces §3.1's headline verdict. At
+2,500 the boundary landed after `פרשתי מעבודתי בתאריך…`, mid-section. At 4,000
+the whole section sits in chunk 0 with four lines of margin.
+
+⚠ **4000 IS DERIVED FROM A MEASUREMENT, NOT PICKED.** Page 1 serialises to
+~8,000 characters and classified (usually, §8.30) inside the 8,000-token
+ceiling, so 8,000 chars is a size known to fit; this is half of it. Raise it
+only against another measurement — the failure above it is a truncated reply,
+which arrives as unparseable JSON rather than as a warning.
+
+⚠ **`>=`, NOT `>`, IN THE BOUNDARY TIE-BREAK.** Gaps clamp at zero, so on
+evenly-spaced body text every candidate ties, and strict `>` keeps the FIRST —
+which is the start of the window. That silently caps every chunk at 80% of the
+budget on exactly the documents with no section breaks to find. Preferring the
+latest on a tie packs chunks full and never costs a real gap, because a real gap
+still wins outright.
+
+⚠ **THE BOUNDARY SEARCH CANNOT SEE A GAP OUTSIDE ITS WINDOW.** Chunk 1 crossed
+a page break — the best boundary available, scoring `Infinity` — and then cut
+mid-page at 1.2pt, because the break fell earlier than the 80% window and was
+never a candidate. Fixes are widening `BOUNDARY_WINDOW` or taking any page break
+on sight. **Neither has been tried**, and they should not be tried in the same
+edit as a budget change.
+
+⚠ **A RUN TOKEN GUARDS STALE RESULTS.** Line ids are array positions (§8.14),
+so a chunk landing after another document was opened would write verdicts keyed
+to ids that now mean other lines — silently, and looking plausible on screen.
+Module scope rather than store state, so it can be read synchronously inside an
+await chain; checked after every await; bumped by `resetResults`.
+
+⚠ **A SHARED CURSOR, NOT BATCHED `Promise.all`.** Batching idles the whole pool
+waiting for the slowest member of each batch, and chunk durations vary by more
+than a factor of two.
+
+**Per-provider derivation.** Budget is `maxTokens × 0.5`; concurrency is 4 on
+Anthropic/OpenAI and **1 on Groq**, which counts `max_completion_tokens` toward
+its per-minute cap before the request runs. `maxTokensFor(chunk)` asks for
+`max(1500, ownedChars × 2)` rather than a flat ceiling, for the same reason — on
+Anthropic an unused ceiling costs nothing, on Groq it costs the next request.
+
+**Cost:** roughly 2–2.5× the old run for 3× the coverage. Input roughly doubles
+because each chunk carries the full system prompt (~1,100 tokens) and the
+context answers; output per verdict is unchanged. ⚠ **The real cost is
+iteration** — an experiment is now 5 requests per run and §8.33 says five runs,
+so 25 requests. A dev flag that runs only chunk 0 would cut most experiments to
+5, because most questions asked this session lived entirely in chunk 0.
+
+**One verdict changed under chunking, consistently.** p1l28 was `skip` in both
+unchunked runs and `fill` in all four chunked ones. Chunk 0 ends at p1l29, so it
+never sees p1l34's full-severance option and reasons differently. Plausible from
+less context, consistent, and a genuine consequence of the boundary rather than
+noise. Recorded, not treated as a bug.
+
+### 8.43 ⚠ A chunk burned the ENTIRE budget and emitted 54 characters
+
+```
+stop_reason: max_tokens · max_tokens sent: 8000 · output tokens used: 8000
+raw response: 54 chars
+{"fields":[
+  {"id":"p1l12","fill":"unclear","
+```
+
+Chunk 0, 3,525 owned characters — a chunk that returns ~1,800 characters of
+verdicts every other time. Once in four runs.
+
+**This is §8.40's zero-character failure, in a smaller unit.** Chunking does not
+eliminate it. What chunking gives you is that it costs one chunk and a Retry
+click instead of the run — and the retry recovered it with 10 normal verdicts.
+**That is per-chunk retry earning its keep on its first real outing**, and it is
+a better story than "chunking works".
+
+⚠ **DO NOT THEORISE ABOUT THIS.** §8.34 and §8.40 are both recorded wrong turns
+from reasoning about token budgets instead of measuring them. Shrinking the
+budget is NOT obviously the fix: the chunk is small and its output is small
+every other time, so whatever consumed 8,000 tokens was not the verdict list.
+
+**The diagnostic that identified it in one run** was adding `max_tokens sent`
+and `output_tokens used` to the existing `stop_reason` warning (§8.19).
+`stop_reason` alone says the ceiling was hit; it does not say where the ceiling
+was, and without the other two numbers this would have been three rounds of
+competing theories about whether something was clamping.
+
+### 8.44 ⚠ Rule 1's proportional floor — an INCONCLUSIVE result, recorded not reverted
+
+Rule 1 said *"a page of a bureaucratic form typically has 15–25 lines worth
+answering. If you have written fewer than 10 verdicts for a page, go back…"* A
+chunk is not a page, and one chunked run stopped at **exactly 9** verdicts on a
+30-line chunk and dropped p1l25 — the only miss in eight runs. Changed to
+*"you are given a section of a bureaucratic form, and roughly a third to a half
+of the lines in it are usually worth answering. If you have written verdicts for
+fewer than a third of the lines you were given, go back…"*
+
+**Result: chunk 0 returned exactly 10 verdicts in all four runs after the
+change, and 9 / 10 / 10 / 10 before it.** The floor moved; the behaviour did
+not. The model lands on whatever floor it is given rather than treating it as a
+minimum to exceed.
+
+Where it DID fire: chunk 4 (15 lines) returned 7 verdicts in one run instead of
+its usual 3, picking up p3l9, p3l12, p3l14 and p3l15 — lines no other run
+touched. A third of 15 is 5, and 3 was below it. One run in four, on the
+smallest chunk.
+
+**p1l25 went 3/4 → 4/4, but n=4 cannot distinguish that from variance.**
+
+⚠ **The honest read: rule 1 is not the mechanism it was assumed to be.**
+Recorded as an inconclusive experiment rather than a fix, because a comment
+claiming it worked is worse than no comment at all. The change is kept because
+"page" was straightforwardly wrong once the unit stopped being a page.
+
+### 8.45 ⚠ UNCHECKED: the markers on screen since chunking
+
+Ref emission swung from 0/4 to 16/16 across chunks and runs (§8.27), and
+`resolveRect` draws NOTHING when the winning source is ambiguous and no ref came
+back (§9.4 rule 3). So the number of green marks on the page can differ run to
+run on the same document with the same context.
+
+**Nobody has looked at the page since chunking landed.** This is the first thing
+to do next session, it needs no code, and the row to look at is p1l14 — three
+fields on one line, and the case §8.36 and §8.37 were both about.
+
 ---
 
-## 9. Phase 2 — what's left
+## 9. Phase 2 — what's built and what's left
 
-### 9.0 Nothing blocks the demo
-
-§14 is documentation, polish and rehearsal only.
+### 9.0 Nothing is blocked
 
 ### 9.1 ✅ DONE — pipeline + panel
 
@@ -1185,13 +1474,25 @@ Extraction wired into `App.openFile`, §7.2 numbers confirmed in both builds,
 two, each verdict is two lines (badge + field label + value, then the reason).
 A left rail coloured by the strongest verdict on the line is the only structural
 device. A counts strip (`5 to fill in · 1 unclear · 14 to skip`) replaces the
-tagged/lines count once results exist, and counts FIELDS not lines. A waiting
-state names the page and line count during the 60–100s run.
+tagged/lines count once results exist, and counts FIELDS not lines — and now
+covers the whole document for free, because it reads the whole map.
 
-**The filter default is derived, not stored:** `taggedOnlyOverride ?? taggedCount > 0`.
+**Chunk progress and retry, new this session:** the loading line names how many
+parts there are and how many are done; each failed chunk renders its own error
+message and a Retry button. **A failed chunk MUST stay visible** — per §8.28,
+silent omission reads as "nothing to do here", which is worse than an over-eager
+verdict because it isn't dismissible.
+
+⚠ **The loading copy should not quote a line count.** "124 lines" is correct —
+`verify.ts` asserts 52/48/24 — but a "line" here is a shared baseline, not a
+visual row: `p1l14` is one line carrying three fields, and rotated margin items
+and EOL markers are dropped before counting. The number is precise in a way the
+interface cannot explain. Name pages, or name parts.
+
+⚠ **The filter default is derived, not stored:** `taggedOnlyOverride ?? taggedCount > 0`.
 ⚠ **The filter matches `l.fields || byLine.has(l.id)`** — tagged OR answered.
 Filtering on `fields` alone hides the `התחלתי לעבוד` row, which has no field at
-all. That is the demo's best moment; don't simplify this predicate.
+all. Don't simplify this predicate.
 
 ⚠ **`ContextForm` collapses** to a one-line summary when a classification
 starts, and re-arms on the next run. Both branches carry `data-editor-chrome`.
@@ -1217,33 +1518,39 @@ writes a long Hebrew _field description_ into `value_or_instruction` for each
 one. With real data it returns the value itself: `039274865`, `120385`,
 `כהן משה` (§8.32). Short strings, and a better answer.
 
-So richer context is both cheaper in output tokens and more useful — which is
-the opposite of the usual intuition about context length, and worth saying in
-the demo. It is also why §8.40's dense form failed hardest on a sparse context.
+So richer context is both cheaper in output tokens and more useful — the
+opposite of the usual intuition about context length. It is also why §8.40's
+dense form failed hardest on a sparse context.
 
 ⚠ **Not fully proven.** The one direct test of "fuller context → fits" failed
 for a different reason (§8.40, zero-character response). Observed reliably on
 the fixture; treat the mechanism as measured and the conclusion as likely.
 
-**Test context is in §15.5.**
+**Test context is in §15.2.**
 
-### 9.3 ✅ DONE AND VERIFIED — the AI call
+### 9.3 ✅ DONE AND VERIFIED — the AI call, now per chunk
 
-`getFieldClassifications(payload, context, provider, apiKey)` in `classify.ts`.
+`classifyChunk(chunk, context, provider, apiKey)` in `classify.ts`.
 Returns `{ id, ref?, fill, value_or_instruction, reason }`.
 
-- Ids validated against the payload; refs validated per line (§8.27).
-- **180s timeout** via `AbortController`.
+- **Ids validated against the CHUNK'S OWN lines** (§3.4), which does two jobs at
+  once: rejects invented ids, and rejects real ids belonging to another chunk.
+- Refs validated per line (§8.27).
+- **180s timeout** via `AbortController`. ⚠ Now too generous — see §8.30.
+- `maxTokensFor(chunk)` = `max(1500, ownedChars × 2)`, clamped DOWN by
+  `provider.ts` to the provider's own ceiling, never up.
 - Every failure path returns a readable message — never a thrown error, never a
-  silent hang.
+  silent hang. **Under concurrency that matters more, not less:** one chunk
+  rejecting must cost one chunk, not the run.
 - ⚠ **The JSON parse has its OWN try/catch**, because `callProvider` has already
   returned successfully by then. Removing it turns a malformed reply into an
   unhandled rejection and the panel spins forever.
 - Markdown fences stripped before parsing.
-- ⚠ **The prompt's structure is load-bearing (§8.35).** The language rule sits
-  AFTER the JSON schema on purpose.
-
-⚠ **Current scope: ONE PAGE PER RUN** (§8.30, §8.40).
+- ⚠ **The prompt's structure is load-bearing (§8.35).**
+- ⚠ **`dropped N of M classifications` is now EXPECTED to fire at a low rate** —
+  a verdict for a context line lands there. A jump is the signal that the
+  "context only" instruction has stopped working; a count near the number of
+  context lines means it is being ignored entirely.
 
 ### 9.4 ✅ DONE (read-only) — markers and the focus band
 
@@ -1266,18 +1573,17 @@ is lost — the panel lists every verdict with its reason.
 Lines with no fields fall back to the per-line calibrated entry — the
 `התחלתי לעבוד` case.
 
-✅ **THE FOCUS BAND, new this session.** Markers only draw on `fill`, so every
-skip, every unclear and every ambiguous fill had an answer the user couldn't
-locate. Clicking a panel row now sets `App`'s `focusedLineId` and paints an
-amber wash over that line, read from `FieldGeometry.lineRect` — which exists for
-every line because `detect-field` guarantees the per-line fallback entry.
+**THE FOCUS BAND.** Markers only draw on `fill`, so every skip, unclear and
+ambiguous fill had an answer the user couldn't locate. Clicking a panel row sets
+`App`'s `focusedLineId` and paints an amber wash over that line, read from
+`FieldGeometry.lineRect` — which exists for every line because `detect-field`
+guarantees the per-line fallback entry.
 
 - Amber, not green: green means "act here", and reusing it would make a skip
   look like an action.
 - The focused panel row tints amber to match.
 - Rendered BEFORE the markers so a marker on the same line draws over it.
-- `PdfPage` change is a pure pass-through — one prop in, one prop out. No new
-  layer, no ordering change, §6.10 untouched.
+- `PdfPage` change is a pure pass-through. No new layer, §6.10 untouched.
 - ⚠ `focusedLineId` is cleared in `openFile` — line ids don't survive a
   re-extraction (§8.14).
 
@@ -1285,13 +1591,14 @@ every line because `detect-field` guarantees the per-line fallback entry.
 existing text / symbol / signature tools. The AI's answer and the place you act
 on it are still the same interface (§2) — that does not require the tool to type
 for you. It also keeps §6.4's never-executed path unexecuted and §8.11's
-mirrored-ID risk dead. **Say that in the demo rather than apologising for it.**
+mirrored-ID risk dead. **Say that rather than apologising for it.**
+
+⚠ **See §8.45 — not looked at since chunking.**
 
 ### 9.5 ✅ DONE — multi-provider
 
 Anthropic, OpenAI, Groq. One internal function branching on
 `PROVIDER_CONFIG.openAiCompatible`. No `if (provider === …)` in UI code.
-**Demo runs on Anthropic** (`claude-sonnet-5`).
 
 ### 9.6 Web search grounding — CUT
 
@@ -1314,10 +1621,15 @@ which box I tick."
 - ⚠ **`ask()` returns a boolean** so the panel clears its textarea only on
   success.
 - ⚠ **Independent of classification by design.** Reads no `status`, no
-  `classifications`. That independence IS §10's network-failure fallback and it
+  `classifications`. That independence IS the network-failure fallback and it
   earned its keep live (§8.23, §8.28). **It also still works on a document
   classification can't finish** (§8.40). Don't gate the box.
 - ⚠ **Not a `<form>`** — a real form on an extension page submits and navigates.
+
+⚠ **`ask.ts` still receives the WHOLE payload, unchunked.** It always has, and
+has never failed, because its output is 1,200 tokens of prose rather than a
+verdict per line — the input was never the constraint (§8.40). Worth knowing;
+not worth changing.
 
 **TODO left:** auto-scroll to the newest turn (LAYOUT effect, not `useEffect`),
 and the §6.10 Delete-key check.
@@ -1331,8 +1643,11 @@ AnnotationLayer underneath our overlays.
 
 ### 9.9 Deferred, with reasons — say these out loud if asked
 
-- **Character-budget chunking (§8.40)** — the real fix for multi-page and dense
-  Hebrew. First thing after the demo.
+- **Boundary window / page-break preference (§8.42)** — the search can't see a
+  gap outside its window. Cheapest remaining improvement.
+- **429 backoff in `provider.ts`** — deliberately absent (no retries, so one 429
+  doesn't become two). Becomes necessary the moment Groq is tried (§17.2).
+- **Two-phase classification (§17.3)** — the real cost reduction.
 - **Two-column reading order (§8.21)** — panel readability and model context
   only; placement unaffected.
 - **Rule-bounded box detection (§8.17)** — placement only; the same geometry
@@ -1342,13 +1657,14 @@ AnnotationLayer underneath our overlays.
 - **Sending classifications to `ask.ts`** — token cost.
 - **Click-to-prefill (§9.4)** — cut on product grounds, not time.
 - **`hasWideGap` run-keying (§8.22)** — redundant where it matters.
-- **Splitting `CopilotPanel.tsx`** (~650 lines, five concepts) — readability
-  only, no second caller.
+- **Splitting `CopilotPanel.tsx`** — readability only, no second caller.
 - **Moving `assetUrl` out of `copilot/` into `state/`** — layer hygiene.
+- **Deleting `asSingleChunk`** — transitional shim, no longer used by the store.
+  ⚠ **A second path into `classifyChunk` is how the two drift.** Delete it.
 
 ---
 
-## 10. Pre-demo checklist
+## 10. Checklist
 
 **Editor**
 
@@ -1359,23 +1675,21 @@ AnnotationLayer underneath our overlays.
 - [x] Exported PDF correct in macOS Preview and Chrome
 - [x] **Hebrew + digits export correct in ADOBE READER (§6.1)**
 - [x] Large (50+ page) file opens and edits without dying
-- [x] Scanned/image-only PDF degrades cleanly — panel message, editor works,
-      export works
+- [x] Scanned/image-only PDF degrades cleanly
 
 **Extraction**
 
 - [x] TypeScript compiles (strict, noUnusedLocals)
 - [x] §7.2 numbers reproduce in-browser, extension AND web build
+- [x] §7.2 numbers still reproduce AFTER chunking landed
 - [x] Reading order correct on all three documents
 - [x] Corruption gate suppressed on an English document
 - [x] An English form — W-9, checkbox detection validated LTR
 - [x] Generic smoke report works on any document (§13.3)
 - [x] Multi-checkbox rows detected (§8.22)
 - [x] Placement validated on screen, both scripts (§7.3)
-- [x] **A second Hebrew form from a different issuer (§8.39)**
-- [x] **`labelRun` verified on a Hebrew multi-option row (§8.39)**
-- [ ] **A 3–5 page ENGLISH form classified page by page (§13.4)** — should fit
-      the ceiling Hebrew breaks, and proves multi-page works
+- [x] A second Hebrew form from a different issuer (§8.39)
+- [x] `labelRun` verified on a Hebrew multi-option row (§8.39)
 - [ ] A non-InDesign PDF where the `hasEOL` guard actually FIRES (§8.15)
 - [ ] An AcroForm PDF — confirm it degrades rather than crashes
 
@@ -1389,34 +1703,33 @@ AnnotationLayer underneath our overlays.
 - [x] Cell counts respected — DDMMYY into 6 cells, 9 digits into 9
 - [x] Markers render at verified coordinates (§9.4)
 - [x] Multi-field lines produce multiple markers (§8.36)
-- [x] §3.1's untagged-clause claim demonstrated live — five runs (§8.31)
+- [x] §3.1's untagged-clause claim — 7 of 8 chunked runs (§8.31)
 - [x] Caption never overflows the page (§8.37)
 - [x] Click-to-highlight works, including on a line with no field
-- [x] Field-to-line mapping stable across repeated runs — six clean runs
+- [x] **Whole document classifies in one action (§8.42)**
+- [x] **Partial results render as chunks land**
+- [x] **A failed chunk shows an error and a Retry button, and retry works**
+- [ ] **Markers checked on screen since chunking (§8.45)** ← FIRST
+- [ ] **The tax-authority form (§8.39) through the chunked path**
+- [ ] **A 3–5 page ENGLISH form (§13.4)**
 - [ ] Provider switch relabels/clears the key field (implemented, untested)
+- [ ] Groq end to end (§17.2)
 
-**Deployment & submission — see §16**
+**Deployment**
 
 - [x] Static web build works and is deployed
 - [x] CORS verified from the deployed origin (§8.19)
 - [x] Extension build still works after the storage-adapter change
 - [x] Git history checked for leaked keys — clean
+- [x] `git tag chunking-working`
+- [ ] **Redeploy — the live site predates chunking**
 - [ ] `dist-web/` added to `.gitignore`
 - [ ] README pushed
+- [ ] Logo: favicon, extension icons at 16/32/48/128 with a matching `icons`
+      block in `manifest.config.ts` (there is none now, so Chrome shows a puzzle
+      piece), and a README header
 - [ ] 2-minute video
-- [ ] Portfolio link
-- [ ] Submitted on the platform
-
-**Overall**
-
-- [x] Network-failure fallback exists (the question box, §9.7)
-- [x] `App.openFile` calls `resetResults()` and clears `focusedLineId`
-- [x] Paid API credit topped up
-- [ ] Full demo rehearsed 3–5+ times on the exact file being presented
 - [ ] Tested on a clean Chrome profile
-- [ ] `PROVIDER_CONFIG` model name re-verified on demo morning
-- [ ] `COPILOT_DEV` set to `false`
-- [ ] Geometry overlay OFF and not accidentally toggled on stage (don't press `g`)
 
 ---
 
@@ -1427,16 +1740,21 @@ AnnotationLayer underneath our overlays.
 - **Column detection** for two-column pages (§8.21).
 - **`messages` array on `ProviderRequest`** — only if history flattening starts
   losing the thread. It hasn't (§8.23).
-- **A token-cost estimate under the classify button** —
-  `JSON.stringify(projectLines(payload)).length / 4`. Cheap, and it makes the
-  BYOK story concrete. Would also make §8.40's budget visible.
+- **A token-cost estimate under the classify button** — now much more valuable,
+  because it can sum per chunk and make the BYOK story concrete. Cheap:
+  `JSON.stringify(projectLines(payload)).length / 4`.
+- **A dev flag that runs ONE chunk** — most questions asked this session lived
+  entirely in chunk 0, and an experiment currently costs 5 requests × 5 runs.
+  This is the highest-value piece of tooling not yet built.
+- **Automatic single retry on a truncation** — would make §8.43 invisible to a
+  user, but would also hide the signal and you'd stop seeing how often it
+  happens. Leave manual until the sample is bigger.
 - **`TextLayer.update({ viewport })`** repositions spans instead of rebuilding
   on zoom. Not worth doing until something feels slow.
 - **Signature is a raster.** `embedPng` means slightly soft at high zoom.
 - **Filled checkboxes** — the size histogram pools stroked and filled
   deliberately. Fix if it trips: prefer the stroked cluster.
-- **Chrome Web Store listing** — review takes days; not viable before the demo,
-  worth submitting after.
+- **Chrome Web Store listing** — review takes days.
 
 ---
 
@@ -1450,20 +1768,26 @@ AnnotationLayer underneath our overlays.
   wrong and isn't.
 - **Verify claims against the fixture rather than reasoning about them.** Nearly
   every finding in §8 contradicted a confident prior assumption. §8.20 was
-  marked ✅ and was false. §8.34 and §8.40 were confident theories and were
-  wrong.
+  marked ✅ and was false. §8.34, §8.40, and §8.43's first theory were confident
+  and wrong.
 - **Build the tool that prints numbers before the feature that needs them.**
   `smoke.ts` deleted a false ✅ on its first run; `GeometryOverlay` validated
-  both coordinate branches without an API key.
+  both coordinate branches without an API key; **`chunkPayload` validated every
+  boundary on a real document before a single token was spent.**
 - **A diagnostic that prints a filtered view must not report an unfiltered
   count (§8.41).**
-- **One pass proves nothing about a prompt rule (§8.33).**
+- **One pass proves nothing about a prompt rule (§8.33).** Five runs.
 - **When a prompt rule is ignored, try MOVING it before rewriting it (§8.35).**
+- **A prompt change that produces no measurable difference is an inconclusive
+  result, and gets written down as one (§8.44).**
 - **Check the bundle hash before believing a result (§8.38).**
 - **Test on whatever PDF is lying around.** Six sessions running, the
   non-fixture document produced the session's most important finding.
 - **Tag the build before a mechanical refactor.** The worst case becomes one
   checkout.
+- **Land a shape change behind a shim first.** `asSingleChunk` let the store
+  compile and behave identically while `chunkPayload` was validated separately,
+  so when something broke there was only one candidate.
 
 ---
 
@@ -1479,6 +1803,12 @@ AnnotationLayer underneath our overlays.
 | Mark offset     | calibrated from the boxes THIS document drew               |
 | Line direction  | strong-RTL presence in the line itself                     |
 | Corruption gate | Latin share of THIS document's letters                     |
+| Chunk boundary  | largest gap available in the window, relative to its peers |
+
+⚠ **`DEFAULT_BUDGET_CHARS` is the exception, and legitimately so.** It is a
+property of the PROVIDER'S output ceiling, not of the document. That is why it
+is allowed to be a number, and why callers scale it from
+`PROVIDER_CONFIG[provider].maxTokens` rather than hardcoding it.
 
 The only genuinely fixture-bound file is `verify.ts`, which is dev-only and
 filename-gated.
@@ -1491,14 +1821,16 @@ tax-authority form proved this with `boxes: 0`.
 
 - **Line splitting (§8.15).** The `hasEOL` guard has NEVER fired on a real
   document. On the fallback path text degrades slightly and **placement degrades
-  badly**. Highest-risk unknown.
-- **Reading order (§8.14, §8.21).** y-descending. Interleaves on two-column.
-  Correct on all three test documents.
+  badly**. Highest-risk unknown. Now has a second detector in `chunk.ts`.
+- **Reading order (§8.14, §8.21).** y-descending. Interleaves on two-column, and
+  chunk boundaries inherit that (§8.21).
 - **Checkbox mode needs ≥3 occurrences (§8.7).** A form with two checkboxes
   total gets none — which is the right answer, as the tax form showed.
 - **The 15% Latin gate (§8.16).** 1.6% / 100% / 0%. Nothing has landed near the
   boundary; a genuinely bilingual form is untested.
 - **Form idiom (§8.17, §8.39).** Three incompatible idioms. Assume a fourth.
+- **Chunk boundaries (§8.42).** Validated on ONE document. The W-9's
+  interleaving and the tax form's density are both untested against them.
 
 ### 13.3 ✅ BUILT — the generic smoke report
 
@@ -1517,128 +1849,84 @@ them. `markOffset: 3.00pt` = nothing was calibrated.
 
 ✅ Handles a zero-line document without a special case.
 
+**The chunk partition report** prints alongside it: total lines and characters,
+chunk count, per-chunk owned vs sent characters, and the line and gap each cut
+landed on. **How to read it:** every gap `0.0pt` = the tie-break is losing and
+chunks are capped at 80% of budget. A "line over budget on its own" warning =
+line splitting failed upstream. A cut inside a list of similar clauses = the
+budget is too tight for that section (§8.42).
+
 ### 13.4 What to collect next
 
 Bring documents from **different producers**, not different languages.
 
-1. **A multi-page ENGLISH form, 3–5 pages.** English tokenises at roughly a
-   quarter of Hebrew's cost, so a multi-page English document should fit the
-   ceiling that §8.40 breaks — which would show the multi-page story works and
-   isolate the limit as language-shaped rather than architectural. Cheapest
-   high-value test available, and a good thing to have on the deployed link for
-   a visitor with their own key (§16).
-2. **Word / Google Docs export** — most likely to fire §8.15's guard for the
+1. **The tax-authority form through the chunked path.** Already in hand, already
+   failed unchunked (§8.40). Costs one run and is the strongest evidence
+   chunking was the right fix.
+2. **A multi-page ENGLISH form, 3–5 pages.** English tokenises at roughly a
+   quarter of Hebrew's cost. Also the right document to leave on the deployed
+   link for a visitor with their own key (§16).
+3. **Word / Google Docs export** — most likely to fire §8.15's guard for the
    first time. Highest information value, still unclaimed.
-3. **An AcroForm PDF** — the one degradation check skipped (§9.8).
-4. **A genuinely bilingual document** — tests the 15% gate's boundary.
+4. **An AcroForm PDF** — the one degradation check skipped (§9.8).
+5. **A genuinely bilingual document** — tests the 15% gate's boundary.
 
 ### 13.5 The rule for what to do with what you find
 
 **A new document's failure is a §8 entry before it is a code change.** Record
 the numbers, then decide. Several findings turned out cheaper to document than
-to fix, and four are still deliberately unfixed with reasons written down
-(§8.8, §8.21, §8.24, §8.40).
+to fix, and several are still deliberately unfixed with reasons written down
+(§8.8, §8.21, §8.24, §8.42, §8.44).
 
 Resist adding a constant. Every constant in this codebase that isn't derived
 from the document is a per-document tuning knob in disguise.
 
 ---
 
-## 14. Next session (17 August) — documentation, polish, rehearsal
+## 14. Next session — start here
 
-No features. No fixes. **Tag the build first** (`git tag demo-working`) — the
-cleanup pass touches a dozen files two days out, and a tag makes the worst case
-one checkout.
+**In order:**
 
-### 1. `EXPLAINER.md` — do this FIRST
+1. **Look at the markers on screen (§8.45).** No code, one run. Ref emission
+   swung 0/4 to 16/16, so the number of green marks may differ run to run. The
+   only part of the chunking change nobody has verified visually. Look at p1l14.
+2. **Run the tax-authority form through the chunked path (§8.39, §8.40).** The
+   document that failed completely before. One run.
+3. **Delete `asSingleChunk`.** The store no longer uses it, and a second path
+   into `classifyChunk` is how two paths drift.
+4. **Lower `CLASSIFY_TIMEOUT_MS`** against a measured chunk duration (§8.30).
+5. **Build the one-chunk dev flag (§11).** It pays for itself in one experiment.
+6. **Then pick one of §17's goals.**
 
-Written for the author, not a maintainer. How a PDF becomes lines, how lines
-become fields, how a text answer becomes a coordinate, what each file owns, and
-the five or six decisions worth defending (§15.2 maps onto its sections).
+**What NOT to do:**
 
-It comes first because the code cleanup depends on having somewhere to point.
-
-### 2. Code cleanup
-
-⚠ **MOVE the reasoning out of the code, don't delete it.** §12 says comments
-earn their place by recording _why_ — so each long header becomes a section of
-the explainer, and the code keeps a two-line summary plus a pointer:
-
-```ts
-/**
- * Joins lines to drawn shapes. Emits a model payload (text only) and a client
- * map (coordinates only). Geometry enriches, never gates — see EXPLAINER §4.2
- * for why, and what breaks if you invert it.
- */
-```
-
-Also: normalise file ordering (types → tuning → entry point → helpers), and no
-logic changes. Optional while in there: §8.13's duplication, and moving
-`assetUrl` out of `copilot/`.
-
-### 3. Update this document
-
-Fold in whatever the cleanup changes.
-
-### 4. Logo
-
-Favicon, extension icons at 16/32/48/128 with a matching `icons` block in
-`manifest.config.ts` (there is none now, so Chrome shows a puzzle piece), and a
-README header. The product's idea — the answer and the place you act on it are
-the same mark on a page — is a good thing for a logo to be about.
-
-### 5. Testing
-
-Three separate things:
-
-- **Regression after the cleanup:** §7.2's numbers must still reproduce in BOTH
-  builds, and the export must still be correct in Adobe Reader.
-- **The two skipped §10 items:** an AcroForm PDF, and a clean Chrome profile.
-- **A 3–5 page English form, classified page by page** — §13.4 item 1. The
-  highest-value untested claim left: that multi-page works and §8.40's ceiling
-  is language-shaped, not architectural.
-- **More documents through `smoke.ts`** — §13.4. Watch for
-  `lineSource: "clustered"`.
-
-### 6. Video (2 minutes)
-
-Rough shape: drop the Hebrew form → the field list appears with **no key
-involved** → paste key, classify → land on the untagged clause (worth ~20 of the
-120 seconds) → export. The README's "one design decision" section is the script.
-
-### 7. Rehearse
-
-§15. Three to five times, once on a clean profile.
-
-### What NOT to do
-
-- **Don't add click-to-prefill** (§9.4) or character-budget chunking (§8.40).
-  Both are post-demo.
-- **Don't fix two-column reading order (§8.21) or `literalBlanks` (§8.24).**
-- **Don't tidy the prompt's structure (§8.35).**
-- **Don't add a constant to fix a per-document surprise** (§13.5).
+- Don't theorise about §8.43. Measure or leave it.
+- Don't change `boundaryScore` and `DEFAULT_BUDGET_CHARS` in the same edit.
+- Don't tidy the prompt's structure (§8.35).
+- Don't add a constant to fix a per-document surprise (§13.5).
 
 ---
 
-## 15. Demo plan (19 August)
+## 15. Demo material
 
-### 15.1 The shape
+The demo on 19 August has happened. This is kept because it is also the script
+for the video, the README, and the LinkedIn post.
 
-- **17th** — §14: explainer, cleanup, logo, testing, video, first rehearsals.
-- **18th** — spare. Rehearse 3–5 times, once on a clean Chrome profile. No code.
-
-### 15.2 Concepts to know cold
+### 15.1 Concepts to know cold
 
 1. **Why no backend** — and what it buys (§3, §4). Easiest and strongest.
    ⚠ The storage claim differs between builds — get it right (§4).
 2. **Why the model sees all the text, not a list of blanks** (§3.1). The
-   headline. Three documents, three incompatible idioms, one architecture.
+   headline. Three documents, three incompatible idioms, one architecture — and
+   it survives being cut into five requests.
 3. **How a text answer becomes a coordinate** (§7.1, §8.9, §9.4).
 4. **Sizes derived, never hardcoded** (§8.7, §13.1) — why the W-9 and the tax
    form worked with zero code changes.
-5. **What it deliberately does NOT do** — no prefill, no OCR, one page at a
-   time, each with a reason (§9.4, §9.9). Knowing why you didn't build something
-   is stronger than having built it.
+5. **Why the unit is a character budget and not a page** (§8.42). The best
+   available example of a measurement overturning an assumption.
+6. **What it deliberately does NOT do** — no prefill, no OCR, each with a
+   reason (§9.4, §9.9). Knowing why you didn't build something is stronger than
+   having built it.
 
 **If asked what makes the answers good:** the two context questions. A vague
 answer produces `unclear` verdicts with long descriptive values; a specific one
@@ -1651,35 +1939,10 @@ verdict anchored to coordinates. The untagged clause is the proof — a general
 document assistant has no notion that clause nine has no checkbox, because it
 never looks at the geometry at all.
 
-### 15.3 Stories worth telling
+### 15.2 Test context — use these exact strings
 
-- **§3.1 / §8.31 / §8.39** — the architecture's central bet, paying off on
-  transcript. Discovery survived three simultaneous geometry defects on the W-9;
-  on the Hebrew fixture the model returns a verdict on a clause with no checkbox
-  drawn beside it; on the tax form geometry found zero boxes and every option
-  still got advice.
-- **§8.20 and §8.41** — twice, an observation consistent with a claim turned out
-  unable to test it. What caught the first was a tool built to print numbers
-  rather than assert them; the second was a log that printed a filtered subset.
-  An engineering-judgement story, rarer than a working feature.
-- **§8.35** — a prompt rule that was being ignored started working when it was
-  MOVED, not reworded.
-
-### 15.4 Live-demo hazards
-
-- **Classification takes 60–100 seconds** (§8.30). The waiting state names the
-  work, but have something to say — this is the natural moment for §15.2's
-  architecture explanation.
-- **If a run comes back thin**, the question box is the fallback and it is
-  independent by design (§9.7).
-- **The demo moment is a `skip`, so it draws no green marker.** It lives in the
-  panel. Point at the empty spot on the form, then at the row. Don't build up to
-  a marker appearing there.
-- **Don't press `g`** on stage (§8.25).
-- **Re-verify the model name** that morning (§8.19).
-- **Check §3.1's claim on the run you are about to show** (§8.31).
-
-### 15.5 Test context — use these exact strings
+Every measurement in §8.31, §8.32, §8.42 and §8.44 was made against these words.
+A different context gives different numbers.
 
 **What is this document?**
 
@@ -1687,8 +1950,7 @@ never looks at the geometry at all.
 Severance withdrawal form — my employer's pension provider sent it.
 ```
 
-**What do you need to do?** — the variant that demonstrates §3.1's untagged
-clause, and the one to use:
+**What do you need to do?**
 
 ```
 I left my job in March 2026 and started a new job in June 2026. I want to
@@ -1696,37 +1958,56 @@ withdraw the severance in full. My name is משה כהן, ID 039274865, born
 12/03/1985, bank account at Leumi branch 800.
 ```
 
-The model then returns a verdict on `התחלתי לעבוד במקום חדש` — a clause with no
-checkbox drawn beside it — rejecting it because 3 months is not the 13 months
-required. **That is the demo's best single moment**, and it is the only verdict
-in the run with no `ref`, because it is the only line with no detected field.
+The model then returns a verdict on `התחלתי לעבוד במקום חדש` (p1l25) — a clause
+with no checkbox drawn beside it — rejecting it because 3 months is not the 13
+months required. It is the only verdict in the run with no `ref`, because it is
+the only line with no detected field.
 
 ⚠ Replacing "started a new job in June 2026" with "haven't started a new one"
 makes the clause irrelevant and the model correctly omits it. Don't.
 
+### 15.3 Stories worth telling
+
+- **§3.1 / §8.31 / §8.39** — the architecture's central bet, paying off on
+  transcript. Discovery survived three simultaneous geometry defects on the W-9;
+  on the Hebrew fixture the model returns a verdict on a clause with no checkbox
+  drawn beside it; on the tax form geometry found zero boxes and every option
+  still got advice. And it survived being cut into five parallel requests.
+- **§8.20 and §8.41** — twice, an observation consistent with a claim turned out
+  unable to test it. What caught the first was a tool built to print numbers
+  rather than assert them; the second was a log that printed a filtered subset.
+  An engineering-judgement story, rarer than a working feature.
+- **§8.35** — a prompt rule that was being ignored started working when it was
+  MOVED, not reworded.
+- **§8.42 and §8.44 together** — the unit was wrong, not the size; and then a
+  prompt change that seemed obviously right produced no measurable difference
+  and got written down as inconclusive rather than claimed as a fix.
+- **§17.1** — nearly adding a third-party PII service that would have received
+  exactly the data the project promises never leaves the browser.
+
 ---
 
-## 16. Deployment & submission
+## 16. Deployment
 
 **Live:** https://pdf-copilot.netlify.app/ (Netlify, static, free tier —
 **claim the site to an account** or the deploy is tied to an anonymous session).
 
-**What the submission needs:** a deployed project link, a deployed portfolio
-link, a 2-minute video, and a GitHub repo. Only deployed, working, submitted
-projects are presented.
+⚠ **THE DEPLOYED BUILD PREDATES CHUNKING.** It still classifies one page per
+click.
 
 **What a visitor without an API key sees:** extraction, the field list, badges,
 the whole editor and export — everything except verdicts. The panel says the
 copilot needs their own key. That is roughly 70% of the project demonstrable
-with zero setup.
+with zero setup. ⚠ **§17.2 would raise that to 100%** by making the free Groq
+tier a workable path.
 
 ⚠ **English documents are the safe default for a stranger with their own key** —
-the W-9 fits the ceiling comfortably. Hebrew is the showcase to drive yourself
-(§8.40).
+the W-9 fits the ceiling comfortably. Hebrew is the showcase to drive yourself.
 
 **Build and deploy:**
 
 ```bash
+npm run typecheck        # build:web does NOT run tsc
 npm run build:web        # → dist-web/ , then flatten-html.mjs copies index.html up
 npx serve dist-web       # test LOCALLY first — file:// will not work
 ```
@@ -1737,7 +2018,173 @@ Test in this order — the first two are the ones that break:
    text = a cmap 404 (§3.3). Check the network tab, not the code.
 2. Export and open in Adobe Reader — the font path is the other `assetUrl`
    dependency.
-3. Paste a key and classify — the real CORS test.
+3. Paste a key and classify — the real CORS test, now across 5 requests.
 4. Reload — confirms the localStorage branch.
 
 Then drag `dist-web/` onto Netlify Drop.
+
+⚠ **Set `COPILOT_DEV` to `false`** before deploying — `smokeReport` walks every
+line of every page and the chunk report adds two lines per chunk.
+
+---
+
+## 17. The open goals
+
+### 17.1 Privacy — designed, not built
+
+**Get the threat model right first: the document usually isn't the secret.** A
+blank government form is public. The sensitive data is what the user types into
+the two context boxes — name, ID, date of birth, bank branch, employment
+history. That is a far smaller and more tractable surface than "protect the
+PDF." Filled PDFs are the exception and the minority case.
+
+⚠ **A THIRD-PARTY REDACTION SERVICE WOULD INVERT THE PROJECT'S CENTRAL CLAIM.**
+It is a second network hop that receives exactly the data §3 and §4 promise
+never leaves the browser. Whatever gets built here runs client-side or it is
+self-defeating. (Names checked and not found as real products: "CloakLLM",
+"Odysseus AI". Real things in this space: Microsoft Presidio for PII detection,
+IronCore's Cloaked AI for vector encryption.)
+
+**Hashing and encryption are the wrong primitives.** A model cannot reason over
+a hash, and encrypting a value it must reason about is the same as deleting it.
+What fits is **reversible tokenisation with an in-memory map**: `039274865` →
+`[ID_9DIGITS_1]` outbound, rehydrated client-side before render. The map dies on
+tab close, same policy as the ask thread (§4).
+
+This arguably improves the architecture. §3.2's cell-count argument means the
+model must know the placeholder's type and length — so it returns
+`[ID_9DIGITS_1]` and the client substitutes, and date formatting (DDMMYY vs
+DDMMYYYY) moves client-side too. **The model returns a rendering instruction and
+the client owns the value**, which removes a whole class of model error.
+
+**The cheapest way to know what is PII is to stop guessing.** Hebrew NER is
+poor and Presidio won't save you. Instead, **restructure the context form**: a
+small structured "your details" block (name / ID / DOB / bank) plus one
+free-text situation box. PII is then labelled by the user, tokenisation is
+exact, and per §9.2 richer context is both cheaper in output and better in
+quality. One change, two goals. Regex mops up the free-text box for
+high-confidence patterns — the Israeli ID has a check digit, so it can be
+validated rather than guessed.
+
+**One choke point.** `sanitize()` immediately before `provider.ts` sends,
+`desanitize()` on everything coming back including `ask.ts` prose and the stored
+history. Mirrors §3.2's one-function-one-audit rule.
+
+⚠ **THE TOKEN MAP MUST BE BUILT ONCE PER SESSION, NOT PER CHUNK.** If chunk 3
+assigns `[NAME_1]` independently of chunk 7, the same person gets two identities
+and the model's cross-references break. This is where the two goals collide.
+
+**Stretch, probably not worth building:** WebGPU + Transformers.js for local
+NER. Feasible for the detection step; not feasible for classification, which
+needs Hebrew and long structured output. Worth naming as the honest limit.
+
+### 17.2 Groq — make the free tier work, slowly
+
+**This is a product feature, not a test harness.** BYOK today means "bring your
+own *paid* key," which is a real barrier for a stranger clicking the deployed
+link. A working free path is the difference between 70% and 100% of the project
+being demonstrable (§16).
+
+⚠ **Do not use Groq to test whether the pipeline is correct.**
+llama-3.3-70b is a much weaker model, so a bad result says nothing about the
+code. Correctness questions go to the model the product actually runs on.
+
+**Expected shape.** Groq's 3,000-token ceiling gives a 1,500-char budget, so the
+fixture becomes ~11 chunks at concurrency 1 — roughly 2,900 input tokens plus
+1,500 claimed output per request against a 12,000 TPM cap, so about two requests
+a minute and five or six minutes for the document. Slow. But §8.18 recorded a
+Hebrew document as *impossible* on the free tier, and **chunking turning
+"impossible" into "slow" is the strongest single sentence available for the
+post.**
+
+**Order:**
+
+1. **W-9 on Groq first.** English tokenises at ~¼ Hebrew's cost, so it fits in
+   few chunks and tests concurrency, retry and merging under a rate limit
+   without Hebrew's token cost confusing the result. §8.23 already established
+   Groq handles the ask path correctly on that document.
+2. **Then the Hebrew fixture.** Expect 429s and a row of Retry buttons — honest
+   behaviour, and per-chunk retry means each costs one chunk.
+3. **Then 429 backoff in `provider.ts`**, which is deliberately absent today
+   (§9.9). Respect `retry-after`, exponential, and drop to sequential if the
+   rate is high.
+
+### 17.3 Two-phase classification — the real cost reduction, later
+
+Phase 1 returns `{id, ref?, fill}` only — no reason, no value, ~15 tokens a
+verdict, so a whole document fits one call and badges appear in ~20 seconds.
+Phase 2 requests full detail only for the `fill` and `unclear` rows, which is
+20–30 of them.
+
+Output on this document is dominated by prose reasons for ~30 skips nobody
+reads. Total output would drop roughly 60%, and the user would see structure
+almost immediately.
+
+It also preserves §3.1 exactly: phase 1 still sees every line, so the untagged
+clause still surfaces.
+
+⚠ **This is a `SYSTEM_PROMPT` rewrite, and §8.35 says the prompt's structure is
+load-bearing and hard-won.** Rule 1's floor was tuned for the combined output
+shape and will not transfer unexamined — and §8.44 has already shown that
+changing it produces results that are hard to attribute. It composes with
+chunking; it does not replace it. Its own experiment, its own five runs.
+
+---
+
+## 18. Publishing — two separate lists
+
+The app works end to end. What remains is packaging, and the post and the store
+have almost nothing in common.
+
+### 18.1 Before the LinkedIn post
+
+⚠ **ONE BLOCKER: REDEPLOY.** The live site still classifies one page per click
+(§16). A post whose headline is "the whole document" pointing at a link that
+doesn't do it is the one mistake that costs more than it gains.
+
+In order:
+
+1. **Markers on screen (§8.45)** — one run, no code.
+2. **The tax-authority form through the chunked path (§8.39, §8.40).** Worth
+   doing *for the post specifically*: it is a document that failed completely
+   before and works now, which is the concrete before/after the post needs.
+3. **`COPILOT_DEV = false`**, `npm run typecheck`, `npm run build:web`, then
+   §16's four-step deploy test in that order.
+
+**Not blockers:** the logo, the README, the video. Though a post pointing at a
+bare repo with no README is a weaker landing than the work deserves.
+
+**The material is already written** — §15.3 has the stories, §15.1 the concepts.
+
+**Suggested spine: "the unit was wrong, not the size."** Pages looked like the
+obvious chunk boundary, and a single dense page broke the output ceiling on its
+own with nothing smaller to fall back to (§8.40 → §8.42). Specific, a real
+engineering decision, and **§8.44 belongs right next to it** — a prompt change
+that seemed obviously right and produced no measurable difference, written down
+as inconclusive rather than claimed as a fix. That second half is the part most
+people won't post.
+
+### 18.2 Before the Chrome Web Store
+
+Genuinely more work, and NOT on the post's critical path. Its own session.
+
+- **Icons at 16/32/48/128 plus an `icons` block in `manifest.config.ts`.**
+  There is none now, so Chrome shows a puzzle piece. Hard requirement, not
+  polish.
+- **A privacy policy URL.** The extension takes an API key and sends document
+  text to third parties. The listing form asks about data handling and the
+  answer must be accurate — ⚠ **§4's build-dependent storage distinction
+  matters here.** `chrome.storage.local` is not `localStorage`, neither is
+  encrypted, and overclaiming in a store listing is worse than overclaiming in
+  a demo.
+- **Store copy, screenshots, a promo tile.**
+- **Justify every permission.** Three `host_permissions`; reviewers ask.
+- ⚠ **TEST THE EXTENSION BUILD SEPARATELY.** All the chunking work was verified
+  in `--mode web`. `dist/` is a PRODUCTION build — the §8.38 trap — and Chrome
+  does not apply manifest changes on hot reload.
+- **Review takes days to weeks**, and rejections are usually about the privacy
+  disclosure rather than the code.
+
+### 18.3 Order
+
+Markers → tax form → redeploy → post. Store afterwards, separately.

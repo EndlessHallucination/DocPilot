@@ -185,7 +185,13 @@ async function callAnthropic(
     // ⚠ Keep this. It distinguishes "ran out of room" from "chose to stop", which
     // was the measurement that killed two wrong theories about truncation.
     if (data.stop_reason && data.stop_reason !== "end_turn") {
-        console.warn(`[copilot] stop_reason: ${data.stop_reason}`);
+        // ⚠ Prints what was ASKED FOR alongside what was USED. stop_reason alone
+        // says the ceiling was hit; it does not say where the ceiling was, and
+        // twice now a truncation has been reasoned about instead of measured.
+        console.warn(
+            `[copilot] stop_reason: ${data.stop_reason} · max_tokens sent: ${maxTokens} ` +
+            `· output tokens used: ${data.usage?.output_tokens}`,
+        );
     }
 
     // ⚠ content is an ARRAY OF BLOCKS — concatenate the text ones rather than

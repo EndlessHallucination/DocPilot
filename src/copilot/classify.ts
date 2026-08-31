@@ -1,9 +1,10 @@
 /**
  * copilot/classify.ts
  *
- * The classification task: sends the document's text to the model and gets back
- * a verdict per field. Owns the prompt, the payload serialisation and the
- * validation of what comes back. Transport lives in provider.ts.
+ * The classification task: sends a chunk of the document's text to the model
+ * and gets back a verdict per field. Owns the prompt, the payload serialisation
+ * and the validation of what comes back. Transport lives in provider.ts,
+ * partitioning in chunk.ts.
  *
  * EXPLAINER §5.1–§5.3.
  */
@@ -12,6 +13,11 @@ import { callProvider, describeError } from "./provider";
 import type { PayloadLine } from "./detect-field";
 import type { Provider } from "./copilotStore";
 import { COPILOT_DEV } from "./dev";
+// ⚠ TYPE-ONLY, and it has to stay that way. chunk.ts imports projectLines from
+// this file as a VALUE; importing Chunk back as a value would close a real
+// runtime cycle. A type import is erased at build, so the dependency only runs
+// one way.
+import type { Chunk } from "./chunk";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -52,15 +58,42 @@ export interface UserContext {
 // Tuning
 // ---------------------------------------------------------------------------
 
-/** A full Hebrew page takes 60–100s to generate. EXPLAINER §5.4. */
+/**
+ * A full Hebrew page takes 60–100s to generate. EXPLAINER §5.4.
+ *
+ * ⚠ NOW GENEROUS, AND DELIBERATELY UNCHANGED FOR THE FIRST CHUNKED RUN. A
+ * 25-line chunk should generate in a fraction of this, so once real chunk
+ * timings exist this should come down hard — under concurrency a hung request
+ * holds a slot for its whole timeout, and three minutes of that stalls the
+ * chunks queued behind it. Lower it against measurements, not against this
+ * comment.
+ */
 const CLASSIFY_TIMEOUT_MS = 180_000;
 
 /**
- * A REQUEST, NOT A GUARANTEE — provider.ts clamps this to the provider's own
- * ceiling. Hebrew output costs ~1 token per character, so this is the binding
- * constraint on how much can be classified per request. EXPLAINER §5.4.
+ * Output budget for one chunk, derived from the chunk's own size.
+ *
+ * ⚠ A REQUEST, NOT A GUARANTEE — provider.ts clamps this down to the provider's
+ * own ceiling, never up.
+ *
+ * Measured: a 3,525-character chunk returns ~1,800 characters of verdicts, and
+ * Hebrew costs roughly one token per character. Doubling the chunk's own size
+ * is therefore ~4× the observed need — deliberately loose, because the failure
+ * above this line is a truncated reply that arrives as unparseable JSON rather
+ * than as a warning.
+ *
+ * ⚠ THE POINT IS GROQ. Its free tier counts max_completion_tokens toward the
+ * per-minute cap BEFORE the request runs, so a flat 3,000 for a chunk that uses
+ * 500 spends budget that was never needed and gets the NEXT request rejected.
+ * On Anthropic and OpenAI an unused ceiling costs nothing, which is why one
+ * derivation serves all three.
+ *
+ * ⚠ Floored: a small chunk still pays for the JSON scaffolding, and the model
+ * needs room to finish an object rather than stop mid-string.
  */
-const CLASSIFY_MAX_TOKENS = 8000;
+function maxTokensFor(chunk: Chunk): number {
+    return Math.max(1500, chunk.ownedChars * 2);
+}
 
 // ---------------------------------------------------------------------------
 // Prompt
@@ -71,6 +104,13 @@ const CLASSIFY_MAX_TOKENS = 8000;
  * under its own heading because that is what made it stick — as rule 4 of 8 it
  * drifted on 2 of 5 rows. Do not tidy it back into the numbered list.
  * EXPLAINER §5.2.
+ *
+ * ⚠ Rule 1's floor was stated per PAGE and became wrong when the unit became a
+ * chunk. Changed to a proportion — and the result was INCONCLUSIVE: chunk 0
+ * returned exactly 10 verdicts on 30 lines both before and after, i.e. the
+ * model lands on whatever floor it is given rather than treating it as a
+ * minimum. Recorded rather than reverted. Nothing else here has changed, and
+ * the language block's position remains load-bearing.
  */
 const SYSTEM_PROMPT = `You help a person fill in a bureaucratic form.
 
@@ -84,9 +124,10 @@ Rules:
 
 1. Decide for EVERY line whether it is something the person must act on. Most
    lines are headings, instructions or fine print — return nothing for those.
-   But be thorough: a page of a bureaucratic form typically has 15-25 lines
-   worth answering. If you have written fewer than 10 verdicts for a page, go
-   back through the lines you passed over — you have almost certainly skipped
+   But be thorough: you are given a section of a bureaucratic form, and roughly
+   a third to a half of the lines in it are usually worth answering. If you
+   have written verdicts for fewer than a third of the lines you were given, go
+   back through the ones you passed over — you have almost certainly skipped
    real fields. Never stop early because the answer is getting long.
 
 2. A line with no "fields" entry may still be a field. Absence of an entry
@@ -149,7 +190,10 @@ Check both before you answer.`;
  * property added to PayloadLine later, silently and forever. Cell counts and
  * refs cross deliberately; nothing else does. EXPLAINER §5.1.
  *
- * Exported for ask.ts. One function, one audit — do not write a second one.
+ * Exported for ask.ts and chunk.ts. One function, one audit — do not write a
+ * second one. chunk.ts measures line sizes THROUGH this function rather than
+ * off PayloadLine directly, so a property that is held but never uploaded
+ * cannot inflate the estimate.
  */
 export function projectLines(payload: PayloadLine[]) {
     return payload.map((line) => ({
@@ -170,22 +214,55 @@ export function projectLines(payload: PayloadLine[]) {
     }));
 }
 
-function buildUserMessage(payload: PayloadLine[], context: UserContext): string {
-    return [
+function buildUserMessage(chunk: Chunk, context: UserContext): string {
+    const parts = [
         `What this document is: ${context.documentDescription || "(not stated)"}`,
         `What the person needs to do: ${context.goal || "(not stated)"}`,
         "",
-        "Form lines:",
-        JSON.stringify(projectLines(payload)),
-    ].join("\n");
+    ];
+
+    // ⚠ Context lines are labelled and SEPARATED, not mixed in. Mixed in, the
+    // model answers for them too — and every such verdict is output tokens
+    // spent on a row that gets dropped, which is the cost chunking exists to
+    // control.
+    //
+    // These two answers are also why chunks carry no preamble of their own: the
+    // user's own description of the document does that job better than the first
+    // few lines of page one, which on a two-column form is a scrambled masthead.
+    if (chunk.before.length > 0 || chunk.after.length > 0) {
+        parts.push(
+            "Nearby lines, for context only. Do NOT return verdicts for these:",
+            JSON.stringify(projectLines([...chunk.before, ...chunk.after])),
+            "",
+        );
+    }
+
+    parts.push(
+        "Form lines — return verdicts for these:",
+        JSON.stringify(projectLines(chunk.owned)),
+    );
+
+    return parts.join("\n");
 }
 
 // ---------------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------------
 
-export async function getFieldClassifications(
-    payload: PayloadLine[],
+/**
+ * Classify ONE chunk.
+ *
+ * ⚠ THE UNIT IS A CHUNK, NOT A PAGE AND NOT A DOCUMENT. A whole document does
+ * not fit the output ceiling, and a page is the wrong unit for it because a
+ * single dense page can exceed the ceiling on its own with no smaller fallback.
+ * See chunk.ts.
+ *
+ * ⚠ NEVER THROWS, same contract as before: every failure comes back as
+ * { ok: false, error }. Under concurrency that matters more, not less — one
+ * chunk rejecting must cost one chunk, not the run.
+ */
+export async function classifyChunk(
+    chunk: Chunk,
     context: UserContext,
     provider: Provider,
     apiKey: string,
@@ -194,11 +271,11 @@ export async function getFieldClassifications(
     // needs, and duplicating it means two strings to keep in step.
     const result = await callProvider({
         system: SYSTEM_PROMPT,
-        message: buildUserMessage(payload, context),
+        message: buildUserMessage(chunk, context),
         provider,
         apiKey,
         json: true,
-        maxTokens: CLASSIFY_MAX_TOKENS,
+        maxTokens: maxTokensFor(chunk),
         timeoutMs: CLASSIFY_TIMEOUT_MS,
     });
 
@@ -208,7 +285,13 @@ export async function getFieldClassifications(
     // successfully by here, so a malformed answer throws out of THIS function,
     // not out of the transport — and without this the panel spins forever.
     try {
-        return { ok: true, classifications: parseResponse(result.text, payload) };
+        // ⚠⚠ chunk.owned, NEVER chunk.before or chunk.after. parseResponse
+        // builds its id set from whatever it is handed, so passing the owned
+        // lines alone is exactly what makes a verdict for a context line get
+        // dropped — by the same mechanism that drops an invented id. Widen this
+        // to the full set of sent lines and two chunks can return a verdict for
+        // the same line, which puts the merge ambiguity back into the store.
+        return { ok: true, classifications: parseResponse(result.text, chunk.owned) };
     } catch (error) {
         return { ok: false, error: describeError(error, CLASSIFY_TIMEOUT_MS) };
     }
@@ -221,6 +304,10 @@ export async function getFieldClassifications(
 /**
  * Parse the model's JSON and discard what can't be trusted. Two severities:
  * a bad id drops the row, a bad ref only strips the ref. EXPLAINER §5.3.
+ *
+ * ⚠ `payload` here is the chunk's OWNED lines, not everything that was sent.
+ * The id check below is therefore doing two jobs at once: rejecting invented
+ * ids, and rejecting real ids that belong to another chunk.
  *
  * ⚠ Line ids are array positions, so a payload and its verdicts are only valid
  * together. Never cache classifications across a re-extraction.
@@ -279,6 +366,11 @@ function parseResponse(raw: string, payload: PayloadLine[]): FieldClassification
         const keptSet = new Set<unknown>(kept);
         const dropped = entries.filter((e) => !keptSet.has(e));
 
+        // ⚠ Under chunking this warning is EXPECTED to fire at a low rate: a
+        // verdict for a context line lands here. A jump in the count is the
+        // signal that the "context only" instruction has stopped working, and a
+        // count near the number of context lines means it is being ignored
+        // entirely. Prints the full dropped sample, not a filtered view.
         console.warn(
             `[copilot] dropped ${dropped.length} of ${entries.length} classifications.`,
             dropped.slice(0, 3),

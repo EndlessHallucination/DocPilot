@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "build:web": "vite build --mode web && node scripts/flatten-html.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "dev:web": "vite --mode web --open /src/viewer/index.html"
   },
   "keywords": [],
   "author": "",
