@@ -27,7 +27,7 @@ export type Provider = "anthropic" | "openai" | "groq";
 export const PROVIDERS: Array<{ id: Provider; label: string; keyLabel: string }> = [
     { id: "anthropic", label: "Anthropic (Claude)", keyLabel: "Anthropic API key" },
     { id: "openai", label: "OpenAI", keyLabel: "OpenAI API key" },
-    { id: "groq", label: "Groq (free tier)", keyLabel: "Groq API key" },
+    { id: "groq", label: "Groq", keyLabel: "Groq API key" },
 ];
 
 /** The one key persistent storage is allowed to hold. */

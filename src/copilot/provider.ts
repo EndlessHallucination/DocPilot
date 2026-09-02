@@ -76,7 +76,11 @@ export type ProviderResult =
  * Endpoint and model per provider. ONE PLACE, because these names move and a
  * stale one produces a 404 that reads like a broken integration.
  *
- * ⚠ VERIFY BEFORE A DEMO. Groq's catalogue rotates fastest.
+ * ⚠ VERIFY BEFORE A DEMO. Groq's catalogue rotates fastest, and this is not
+ * hypothetical: `llama-3.3-70b-versatile` was deprecated on 17 June 2026 and
+ * now 404s. The 404 body does NOT name the model, so it presents as a bad
+ * endpoint or a dead integration rather than as a retired model — the URL was
+ * checked before the model string, which is the wrong order.
  */
 export const PROVIDER_CONFIG: Record<Provider, ProviderConfig> = {
     anthropic: {
@@ -91,9 +95,18 @@ export const PROVIDER_CONFIG: Record<Provider, ProviderConfig> = {
         openAiCompatible: true,
         maxTokens: 8000,
     },
+    /**
+     * ⚠ PRESENT BUT NOT ADVERTISED. The free tier was tried end to end and
+     * abandoned: 8,000 TPM measured, not the 12,000 recorded earlier — that
+     * figure belonged to a different model. A request claiming 3,000 output plus
+     * its input therefore fits under twice a minute. Pacing it properly needs
+     * the rate-limit headers, and those are not CORS-exposed, so a browser
+     * cannot read them. Left selectable for anyone who wants it; not offered as
+     * the free path.
+     */
     groq: {
         url: "https://api.groq.com/openai/v1/chat/completions",
-        model: "llama-3.3-70b-versatile",
+        model: "openai/gpt-oss-120b",
         openAiCompatible: true,
         maxTokens: 3000,
     },
@@ -240,6 +253,22 @@ async function callOpenAiCompatible(
     if (!response.ok) throw await providerError(response);
 
     const data = await response.json();
+
+    // ⚠ THE OPENAI-SIDE TWIN OF THE stop_reason WARNING ABOVE, and it earns its
+    // place for the same reason: a truncated reply reaches classify.ts as
+    // unparseable JSON several layers away, and this is the only place that says
+    // plainly whether the model ran out of room or chose to stop. Reasoning
+    // models spend this ceiling before emitting a single character of answer, so
+    // "length" alongside an empty message is a real and otherwise baffling
+    // outcome rather than a contradiction.
+    const finish = data.choices?.[0]?.finish_reason;
+    if (finish && finish !== "stop") {
+        console.warn(
+            `[copilot] finish_reason: ${finish} · max_tokens sent: ${maxTokens} ` +
+            `· output tokens used: ${data.usage?.completion_tokens}`,
+        );
+    }
+
     return data.choices?.[0]?.message?.content ?? "";
 }
 
@@ -260,8 +289,17 @@ async function providerError(response: Response): Promise<Error> {
     // On a free tier a 429 is usually the TOKENS-per-minute cap rather than
     // requests-per-minute, and a whole document is one large request — so waiting
     // is the right advice but sending less may be what's needed.
+    //
+    // ⚠ THE BODY IS THE ONLY PLACE THE REAL NUMBERS APPEAR. The rate-limit
+    // headers Groq documents (x-ratelimit-remaining-tokens, retry-after) are not
+    // CORS-exposed, so a browser cannot read them and this string is all there
+    // is. 400 characters rather than 200 because a real 429 was measured
+    // reaching "Used 5824, Req" and cutting off one word before the wait.
     if (response.status === 429) {
-        return new Error("Rate limited by the provider. Wait a moment and try again.");
+        const body = await response.text().catch(() => "");
+        return new Error(
+            `Rate limited by the provider. Wait a moment and try again. ${body.slice(0, 400)}`,
+        );
     }
 
     // ⚠ The 413 body names both the limit and the amount requested, which is the
@@ -280,6 +318,9 @@ async function providerError(response: Response): Promise<Error> {
 
     // Body only as a fallback, and never the request — the key is in the headers
     // we sent, never in the response.
+    //
+    // ⚠ A 404 LANDS HERE, and on Groq it means the MODEL is gone rather than the
+    // endpoint being wrong. The body does not say so. See PROVIDER_CONFIG.
     const body = await response.text().catch(() => "");
     return new Error(`Provider error ${response.status}. ${body.slice(0, 200)}`);
 }

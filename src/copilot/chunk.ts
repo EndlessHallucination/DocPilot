@@ -185,28 +185,6 @@ export function chunkPayload(
     return chunks;
 }
 
-/**
- * Wrap a payload as one chunk owning all of it, with no context lines.
- *
- * ⚠ TRANSITIONAL. Reproduces the pre-chunking behaviour exactly, ceiling
- * included, so the store compiles while the concurrent runner is written.
- * Delete it once the runner lands — a second path into classifyChunk is how the
- * two drift apart.
- */
-export function asSingleChunk(payload: PayloadLine[]): Chunk {
-    const chars = payload.reduce((n, line) => n + lineCost(line), 0);
-
-    return {
-        index: 0,
-        owned: payload,
-        before: [],
-        after: [],
-        pages: [...new Set(payload.map((l) => l.page))].sort((a, b) => a - b),
-        ownedChars: chars,
-        sentChars: chars,
-    };
-}
-
 // ---------------------------------------------------------------------------
 // Boundaries
 // ---------------------------------------------------------------------------

@@ -8,4 +8,4 @@
  * in a built extension the guarded block is GONE, not false — and a missing
  * diagnostic looks exactly like broken code. EXPLAINER §8.3.
  */
-export const COPILOT_DEV = true;
+export const COPILOT_DEV = false;

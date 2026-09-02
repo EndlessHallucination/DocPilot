@@ -1659,8 +1659,6 @@ AnnotationLayer underneath our overlays.
 - **`hasWideGap` run-keying (§8.22)** — redundant where it matters.
 - **Splitting `CopilotPanel.tsx`** — readability only, no second caller.
 - **Moving `assetUrl` out of `copilot/` into `state/`** — layer hygiene.
-- **Deleting `asSingleChunk`** — transitional shim, no longer used by the store.
-  ⚠ **A second path into `classifyChunk` is how the two drift.** Delete it.
 
 ---
 
