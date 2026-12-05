@@ -149,7 +149,7 @@ everything else works unchanged.
 ### Packaging the skill
 
 ```bash
-npm run package:skill       # -> dist-skill/docpilot-<version>.zip, SKILL.md at its root
+npm run package:skill       # -> dist-skill/docpilot-<version>.zip: one docpilot/ folder, SKILL.md inside
 ```
 
 The skill's instructions are `skill/SKILL.md` and `skill/references/`; the

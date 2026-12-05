@@ -2,14 +2,17 @@
  * scripts/package-skill.mjs — `npm run package:skill`
  *
  * Builds the CLI, adds skill/SKILL.md and skill/references/, and zips the lot
- * with SKILL.md at the ROOT of the archive — the marketplace's requirement:
+ * as ONE top-level folder named after the skill — Agensi's documented format
+ * ("a single top-level folder containing SKILL.md at the root"; frontmatter
+ * `name` "must match the folder name exactly"; scripts executable):
  *
  *   dist-skill/docpilot-<version>.zip
- *     SKILL.md
- *     references/values.md
- *     scripts/docpilot.mjs
- *     assets/…
- *     THIRD_PARTY_LICENSES.txt
+ *     docpilot/
+ *       SKILL.md
+ *       references/values.md
+ *       scripts/docpilot.mjs        (mode 755)
+ *       assets/…
+ *       THIRD_PARTY_LICENSES.txt
  *
  * Then it proves the zip: unpacks it somewhere else and runs the skill's own
  * workflow from there — extract, dry run, write with the approval code. A zip
@@ -56,6 +59,7 @@ if (!name || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name) || name.length > 64) {
 if (!description) fail(`frontmatter "description" is missing.`);
 if (description.length > 1024) fail(`"description" is ${description.length} chars; the limit is 1024.`);
 if (/[<>]/.test(description)) fail(`"description" must not contain < or >.`);
+if (name !== "docpilot") fail(`frontmatter name "${name}" must match the folder name "docpilot".`);
 
 // Every relative link in SKILL.md must exist in the package.
 for (const [, target] of skillMd.matchAll(/\]\(([^)#]+)\)/g)) {
@@ -65,20 +69,26 @@ for (const [, target] of skillMd.matchAll(/\]\(([^)#]+)\)/g)) {
 
 // --- zip -----------------------------------------------------------------------
 await rm(zipPath, { force: true });
-// From INSIDE the folder, so SKILL.md is at the archive root. -X drops macOS
-// extended attributes; .DS_Store is excluded.
-execFileSync("zip", ["-r", "-X", "-q", zipPath, ".", "-x", "*.DS_Store"], { cwd: bundle });
+// From the PARENT, so the archive holds one top-level folder, docpilot/. -X
+// drops macOS extended attributes (Unix permissions are kept, so the script
+// stays executable); .DS_Store is excluded.
+execFileSync("zip", ["-r", "-X", "-q", zipPath, "docpilot", "-x", "*.DS_Store"], { cwd: dirname(bundle) });
 
 // --- prove it --------------------------------------------------------------------
-const listing = execFileSync("unzip", ["-Z1", zipPath], { encoding: "utf8" }).split("\n");
+const listing = execFileSync("unzip", ["-Z1", zipPath], { encoding: "utf8" }).split("\n").filter(Boolean);
+const tops = new Set(listing.map((p) => p.split("/")[0]));
+if (tops.size !== 1 || !tops.has(name)) fail(`zip must hold exactly one top-level folder "${name}", found: ${[...tops].join(", ")}`);
 for (const required of ["SKILL.md", "references/values.md", "scripts/docpilot.mjs", "assets/fonts/NotoSansHebrew-Regular.ttf", "THIRD_PARTY_LICENSES.txt"]) {
-    if (!listing.includes(required)) fail(`${required} is not at its place in the zip.`);
+    if (!listing.includes(`${name}/${required}`)) fail(`${name}/${required} is not at its place in the zip.`);
 }
+// zipinfo's first column is the Unix mode string, e.g. -rwxr-xr-x.
+const mode = execFileSync("zipinfo", [zipPath, `${name}/scripts/docpilot.mjs`], { encoding: "utf8" }).trim().split(/\s+/)[0];
+if (!/^-rwx/.test(mode)) fail(`scripts/docpilot.mjs is not executable in the zip (${mode}).`);
 
 const scratch = await mkdtemp(join(tmpdir(), "docpilot-zip-"));
 try {
     execFileSync("unzip", ["-q", zipPath, "-d", join(scratch, "skill")]);
-    const cli = join(scratch, "skill", "scripts", "docpilot.mjs");
+    const cli = join(scratch, "skill", name, "scripts", "docpilot.mjs");
     const form = join(root, "test_pdf.pdf");
     const run = (...args) => {
         const r = spawnSync(process.execPath, [cli, ...args], { cwd: scratch, encoding: "utf8" });
