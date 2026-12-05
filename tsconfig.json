@@ -19,5 +19,7 @@
 
     "types": ["chrome", "vite/client"]
   },
-  "include": ["src", "vite.config.ts", "manifest.config.ts"]
+  "include": ["src", "vite.config.ts", "manifest.config.ts"],
+  // Node code; checked by tsconfig.cli.json instead.
+  "exclude": ["src/cli"]
 }

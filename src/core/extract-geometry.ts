@@ -1,5 +1,5 @@
 /**
- * copilot/extract-geometry.ts
+ * core/extract-geometry.ts
  *
  * Finds the parts of a form that are DRAWN rather than written: checkbox squares,
  * comb fields (rows of little cells for an ID or a date), and dashed leader

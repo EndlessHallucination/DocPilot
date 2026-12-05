@@ -41,7 +41,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { PageViewport } from "pdfjs-dist";
-import type { DetectionResult, FieldGeometry, MarkSource } from "../copilot/detect-field";
+import type { DetectionResult, FieldGeometry, MarkSource } from "../core/detect-field";
 import { pdfRectToCss } from "./coordinates";
 
 interface Props {

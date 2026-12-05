@@ -19,7 +19,7 @@ import { chunkPayload, type Chunk } from "./chunk";
 import { askQuestion, type AskTurn } from "./ask";
 import { PROVIDER_CONFIG } from "./provider";
 import { COPILOT_DEV } from "./dev";
-import type { FieldGeometry, PayloadLine } from "./detect-field";
+import type { FieldGeometry, PayloadLine } from "../core/detect-field";
 import { readStored, writeStored, removeStored } from "./storage";
 
 export type Provider = "anthropic" | "openai" | "groq";

@@ -1,5 +1,5 @@
 /**
- * copilot/detect-field.ts
+ * core/detect-field.ts
  *
  * Joins extract-text.ts (lines) to extract-geometry.ts (drawn shapes) and emits
  * the two things Phase 2 needs:
@@ -168,6 +168,15 @@ const LITERAL_BLANK_PATTERNS: RegExp[] = [
 // Entry point
 // ---------------------------------------------------------------------------
 
+/**
+ * A line's id: its page and its index in that page's reading order. Field refs
+ * append `f<n>`. One definition, because core/place.ts must turn the ids an
+ * agent quotes back into the same lines.
+ */
+export function lineId(pageNumber: number, index: number): string {
+    return `p${pageNumber}l${index}`;
+}
+
 export function detectFields(
     pages: ExtractedPage[],
     geometry: DocumentGeometry,
@@ -195,7 +204,7 @@ export function detectFields(
         const combs = matchCombs(page.lines, shapes?.combs ?? []);
 
         page.lines.forEach((line, index) => {
-            const id = `p${page.pageNumber}l${index}`;
+            const id = lineId(page.pageNumber, index);
             const fields: DetectedField[] = [];
 
             // Once per line, shared by every field on it — so the focus band is
@@ -668,12 +677,11 @@ function offsetMark(line: Line, offset: number, size: number): GeometryRect {
 /**
  * Per-cell rects for a comb.
  *
- * ⚠ INDEXED LEFT TO RIGHT, GEOMETRICALLY. On an RTL form the first character the
- * user writes belongs in the RIGHTMOST cell, so a 9-digit ID fills index 8 down
- * to 0 — filling 0 upward writes it mirrored, and it looks entirely plausible on
- * screen. Not currently a live risk because nothing writes into cells
- * programmatically; if autofill is ever added, this is the first thing to get
- * right. EXPLAINER §9.5.
+ * ⚠ INDEXED LEFT TO RIGHT, GEOMETRICALLY. Writing into them is core/place.ts's
+ * job, and the order is subtler than "RTL fills from the right": Hebrew letters
+ * do, digits don't — an ID filled from the right comes out mirrored and looks
+ * entirely plausible. place.ts reorders the value visually first, then fills
+ * left to right. EXPLAINER §9.5.
  */
 function cellRects(comb: CombField): GeometryRect[] {
     return Array.from({ length: comb.cellCount }, (_, i) => ({

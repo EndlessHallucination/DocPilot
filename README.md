@@ -92,10 +92,78 @@ Requires Node 20+ and an API key from Anthropic, OpenAI or Groq.
 npm install
 
 npm run dev -- --mode web   # development
-npm run typecheck           # build:web does NOT run tsc — run this before deploying
+npm run typecheck           # app + DOM-free core check; build:web does NOT run it
 npm run build               # Chrome extension  -> dist/       (load unpacked)
 npm run build:web           # static site       -> dist-web/
 ```
+
+### The command-line tool (agent skill)
+
+The same extraction runs in Node as `docpilot`, the tool behind the agent skill.
+
+```bash
+npm run build:cli           # -> dist-skill/docpilot/  (self-contained; needs only Node 22.13+)
+npm run test:cli            # builds, then tests the bundle as a buyer would run it
+
+node dist-skill/docpilot/scripts/docpilot.mjs extract form.pdf > fields.json
+```
+
+`extract` prints every line in reading order with the fields detected on it, in
+exactly the shape the web app sends to its model (`projectLines`) — no
+coordinates — plus the file's sha256 so a later `fill` can refuse values written
+against a different PDF. It makes no network requests; a test enforces that.
+
+```bash
+node dist-skill/docpilot/scripts/docpilot.mjs fill form.pdf values.json                 # dry run: the plan
+node dist-skill/docpilot/scripts/docpilot.mjs fill form.pdf values.json --out done.pdf --approve <code>  # write it
+```
+
+`fill` takes values keyed by the refs/line ids `extract` printed, and reports
+each as **exact** (on a printed checkbox, comb, dashed line or blank),
+**estimated** (read from the layout: a gap after a label, a column under a
+header, where a box would be), or **error** (with what to change). Without
+`--out` nothing is written — the skill shows that plan to the person first. Any
+error blocks the whole write; the original file is never overwritten.
+
+```bash
+node dist-skill/docpilot/scripts/docpilot.mjs preview form.pdf values.json --out pages/
+```
+
+`preview` renders the form as `fill` would write it — each value outlined, green
+for exact and amber for estimated, tagged `#n` to match the report — so the
+agent can look before the person approves. PNGs only, never a PDF. It is
+**optional**: rendering needs `@napi-rs/canvas` (native, ~26 MB per platform, too
+large to ship for every platform). Without it, `preview` exits 3 with the exact
+`npm install --prefix <skill-folder> @napi-rs/canvas@<pinned>` command, and
+everything else works unchanged.
+
+```json
+{ "sha256": "<from extract>",
+  "values": [
+    { "ref": "p1l20f0", "check": true },
+    { "ref": "p1l14f1", "text": "123456782" },
+    { "ref": "p1l14f2", "anchor": "שם פרטי", "text": "ישראל" },
+    { "line": "p2l46", "anchor": "תאריך:", "text": "05/12/2026" } ] }
+```
+
+### Packaging the skill
+
+```bash
+npm run package:skill       # -> dist-skill/docpilot-<version>.zip, SKILL.md at its root
+```
+
+The skill's instructions are `skill/SKILL.md` and `skill/references/`; the
+marketplace page text is `skill/LISTING.md` (not packaged). Packaging validates
+SKILL.md's frontmatter and links, then unzips the result elsewhere and runs
+extract → dry run → write from it before calling it done.
+
+`fill --out` needs `--approve <code>` from a dry run of the same values. That
+proves the dry run happened and nothing changed since. It cannot prove a person
+approved — that is the workflow SKILL.md gives the agent, and the listing says
+so.
+
+`src/core/` is shared by both hosts and compiled a second time with no DOM lib,
+so a browser dependency there fails `npm run typecheck`.
 
 Both builds come from the same source. The only environment-specific code is
 `src/copilot/storage.ts`, which picks a storage backend and resolves bundled
@@ -155,8 +223,9 @@ Stated rather than hidden — each has a reason.
 - **Occasional truncation.** A chunk sometimes exhausts its output budget and
   returns nothing. It costs that chunk and a Retry click, not the run.
 - **Scanned or image-only PDFs** are editor-only. The panel says so.
-- **No autofill, deliberately.** The copilot tells you what belongs in each field
-  and marks where it goes. It does not type into the form for you. Those are
+- **No autofill in the web app, deliberately.** The copilot tells you what belongs
+  in each field and marks where it goes. It does not type into the form for you.
+  (The agent skill does fill — only after the person approves the dry-run plan.) Those are
   different claims, and the second is not needed for the first to be useful.
 
 ---

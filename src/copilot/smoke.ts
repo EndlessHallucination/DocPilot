@@ -18,8 +18,8 @@
  */
 
 import type { Extraction } from "./run-extraction";
-import type { ExtractedPage } from "./extract-text";
-import type { MarkSource } from "./detect-field";
+import type { ExtractedPage } from "../core/extract-text";
+import type { MarkSource } from "../core/detect-field";
 
 /** Lines of head and tail per page, for the reading-order eyeball. */
 const SAMPLE_LINES = 3;

@@ -1,5 +1,5 @@
 /**
- * copilot/extract-text.ts
+ * core/extract-text.ts
  *
  * Turns a pdf.js page into ordered lines of text in LOGICAL order, in PDF points
  * (origin bottom-left) — the same space state/annotations.ts stores in.

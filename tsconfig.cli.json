@@ -1,0 +1,11 @@
+{
+  // src/cli/ is Node code: Node types, no DOM lib. Pulls in src/core/ through
+  // its imports, so core is also checked against Node's globals here.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2022"],
+    "types": ["node"]
+  },
+  "include": ["src/cli", "src/types/bidi-js.d.ts"],
+  "exclude": []
+}

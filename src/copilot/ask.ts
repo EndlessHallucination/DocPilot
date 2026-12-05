@@ -10,8 +10,9 @@
  */
 
 import { callProvider } from "./provider";
-import { projectLines, type UserContext } from "./classify";
-import type { PayloadLine } from "./detect-field";
+import { projectLines } from "../core/project";
+import type { UserContext } from "./classify";
+import type { PayloadLine } from "../core/detect-field";
 import type { Provider } from "./copilotStore";
 
 // ---------------------------------------------------------------------------

@@ -20,7 +20,7 @@ import { copilotStore, useCopilotStore } from "./copilotStore";
 import { ContextForm } from "./ContextForm";
 import type { FieldClassification } from "./classify";
 import type { Extraction } from "./run-extraction";
-import type { PayloadLine, DetectedField } from "./detect-field";
+import type { PayloadLine, DetectedField } from "../core/detect-field";
 
 interface Props {
     extraction: Extraction | null;

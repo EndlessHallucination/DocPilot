@@ -10,7 +10,7 @@
  */
 
 import type { PageViewport } from "pdfjs-dist";
-import type { CssRect, PdfRect } from "../state/annotations";
+import type { CssRect, PdfRect } from "../core/annotations";
 
 /**
  * Where the user clicked (CSS px, relative to the page wrapper) -> PDF point.

@@ -27,7 +27,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PageViewport } from "pdfjs-dist";
-import type { CssRect, TextAnnotation } from "../state/annotations";
+import type { CssRect, TextAnnotation } from "../core/annotations";
 import { useAnnotationStore } from "./useAnnotationStore";
 import { pdfRectToCss, fontSizeToCss, cssRectToPdf } from "./coordinates";
 

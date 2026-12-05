@@ -16,7 +16,7 @@ import { useAnnotationStore } from "./useAnnotationStore";
 import type { ToolId } from "../state/annotationStore";
 import type { LoadedPdf } from "./pdf-setup";
 import { exportPdf, downloadPdf } from "../editor/export";
-import { SymbolAnnotation } from "../state/annotations";
+import { SymbolAnnotation } from "../core/annotations";
 import { SignaturePad } from "./SignaturePad";
 
 interface Props {

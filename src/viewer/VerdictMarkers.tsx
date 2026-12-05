@@ -50,8 +50,8 @@
 
 import { useMemo } from "react";
 import type { PageViewport } from "pdfjs-dist";
-import type { DetectionResult, FieldGeometry, MarkSource } from "../copilot/detect-field";
-import type { GeometryRect } from "../copilot/extract-geometry";
+import type { DetectionResult, FieldGeometry, MarkSource } from "../core/detect-field";
+import type { GeometryRect } from "../core/extract-geometry";
 import type { FieldClassification } from "../copilot/classify";
 import { pdfRectToCss } from "./coordinates";
 

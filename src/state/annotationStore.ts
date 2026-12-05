@@ -28,7 +28,7 @@
  */
 
 import { createStore } from "zustand/vanilla";
-import type { Annotation, PdfRect, SymbolAnnotation } from "./annotations";
+import type { Annotation, PdfRect, SymbolAnnotation } from "../core/annotations";
 
 export type ToolId = "select" | "text" | "signature" | "symbol";
 

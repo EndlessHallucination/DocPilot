@@ -22,8 +22,8 @@
  * is no dedup rule to get wrong and no last-write-wins ambiguity in the store.
  */
 
-import { projectLines } from "./classify";
-import type { FieldGeometry, PayloadLine } from "./detect-field";
+import { projectLines } from "../core/project";
+import type { FieldGeometry, PayloadLine } from "../core/detect-field";
 import { COPILOT_DEV } from "./dev";
 
 // ---------------------------------------------------------------------------

@@ -11,7 +11,7 @@ import type { PDFDocumentProxy, PDFPageProxy, PageViewport } from "pdfjs-dist";
 import { PdfTextLayer } from "./PdfTextLayer";
 import { AnnotationLayer } from "./AnnotationLayer";
 import { GeometryOverlay } from "./GeometryOverlay";
-import type { DetectionResult } from "../copilot/detect-field";
+import type { DetectionResult } from "../core/detect-field";
 import { VerdictMarkers } from "./VerdictMarkers";
 import type { FieldClassification } from "../copilot/classify";
 

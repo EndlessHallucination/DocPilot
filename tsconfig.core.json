@@ -1,0 +1,10 @@
+{
+  // Compiles src/core/ alone with no DOM lib and no chrome/vite types, so any
+  // browser dependency creeping into core/ fails here. See src/core/index.ts.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2022"],
+    "types": []
+  },
+  "include": ["src/core", "src/types/bidi-js.d.ts", "core-env.d.ts"]
+}

@@ -1,9 +1,9 @@
 /**
  * copilot/run-extraction.ts
  *
- * Runs the three extraction stages once per document and hands back one object.
- * Exists so App doesn't have to know the ordering, the page loop or the failure
- * policy.
+ * The web app's wrapper around core/extract.ts. The stages themselves live in
+ * core so the CLI runs the identical pipeline; this file owns what is specific to
+ * the browser: the call-site rule, the failure policy and the dev diagnostics.
  *
  * ⚠⚠ WHERE THIS MUST BE CALLED: inside App.openFile, AFTER `await loadPdf(...)`
  * resolves and BEFORE `setPdf(...)`. Not in an effect, not in PdfPage, not on
@@ -19,60 +19,18 @@
  */
 
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { extractPageText, type ExtractedPage } from "./extract-text";
-import { extractDocumentGeometry, type DocumentGeometry } from "./extract-geometry";
-import { detectFields, type DetectionResult } from "./detect-field";
+import { extractDocument, type Extraction } from "../core/extract";
 import { smokeReport } from "./smoke";
 import { COPILOT_DEV } from "./dev";
 import { chunkPayload } from "./chunk";
 
-export interface Extraction {
-    pages: ExtractedPage[];
-    geometry: DocumentGeometry;
-    detection: DetectionResult;
-    /**
-     * False when geometry extraction failed wholesale — most likely a pdf.js
-     * upgrade changing the operator-list shape. Fields are still all found; only
-     * mark placement degrades to the calibrated fallback. EXPLAINER §4.7.
-     */
-    geometryOk: boolean;
-    /**
-     * False when no page produced any text: a scan or image-only PDF. The panel
-     * must SAY this rather than render an empty list, or it reads as a bug rather
-     * than a property of the file.
-     */
-    readable: boolean;
-}
+export type { Extraction };
 
 export async function runExtraction(
     doc: PDFDocumentProxy,
 ): Promise<Extraction | null> {
     try {
-        // Geometry first, and it owns its own page loop — it needs every page before
-        // it can derive the checkbox size, so there is nothing to gain from
-        // interleaving. It never throws on its own; this catch is for getPage().
-        const geometry = await extractDocumentGeometry(doc);
-
-        // ⚠ Sequential, not Promise.all. Parallel getPage/getTextContent across
-        // every page is exactly the contention this file exists to avoid, and on a
-        // long document it spikes memory for no gain — pdf.js parses on one worker
-        // regardless.
-        const pages: ExtractedPage[] = [];
-        for (let pageNumber = 1; pageNumber <= doc.numPages; pageNumber++) {
-            pages.push(await extractPageText(await doc.getPage(pageNumber), pageNumber));
-        }
-
-        // ⚠ No page.cleanup() here, on purpose. Ownership stays with PdfPage —
-        // calling it from two places recreates the race this file avoids. Leaving
-        // the parsed fonts cached also makes the first render faster.
-
-        const result: Extraction = {
-            pages,
-            geometry,
-            detection: detectFields(pages, geometry),
-            geometryOk: geometry.ok,
-            readable: pages.some((p) => p.quality === "ok"),
-        };
+        const result = await extractDocument(doc);
 
         // ⚠ COPILOT_DEV, not import.meta.env.DEV — Vite strips the latter at compile
         // time, so in a built extension this call would simply not exist, which is

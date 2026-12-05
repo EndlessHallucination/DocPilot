@@ -88,12 +88,16 @@ the answer to.
 
 | File | Role |
 | --- | --- |
-| `extract-text.ts` | page → ordered lines, logical order, PDF points, readability flags |
-| `extract-geometry.ts` | operator list → checkboxes, combs, dashed leaders. Document-level. Never throws. |
-| `detect-field.ts` | joins the two; emits the model payload (no coordinates) and the client map (coordinates only) |
-| `run-extraction.ts` | orchestrates the three, owns the failure policy, calls `smokeReport` |
+| `core/extract-text.ts` | page → ordered lines, logical order, PDF points, readability flags |
+| `core/extract-geometry.ts` | operator list → checkboxes, combs, dashed leaders. Document-level. Never throws. |
+| `core/detect-field.ts` | joins the two; emits the model payload (no coordinates) and the client map (coordinates only) |
+| `core/extract.ts` | orchestrates the three in order. Throws — failure policy is the host's |
+| `core/flatten.ts` | annotations → flattened PDF: bidi, the fontkit patch, symbol paths. Font bytes passed in |
+| `core/annotations.ts` | the annotation data model, PDF points. Pure data |
+| `run-extraction.ts` | the web app's wrapper: call-site rule, never-throw policy, calls `smokeReport` |
 | `chunk.ts` | partitions the payload by character budget. Pure, synchronous. §5.4 |
-| `classify.ts` | prompt, `projectLines`, `classifyChunk`, JSON parsing, id/ref validation |
+| `classify.ts` | prompt, `classifyChunk`, JSON parsing, id/ref validation |
+| `core/project.ts` | `projectLines` — the privacy boundary; the only serialisation of document data |
 | `ask.ts` | follow-up questions: prompt, history flattening, prose out. §5.6 |
 | `provider.ts` | the one place that talks to a provider. Config, request shapes, timeout, errors |
 | `copilotStore.ts` | provider, key, context answers, the chunk runner, classifications, ask thread |
@@ -108,10 +112,16 @@ the answer to.
 
 ⚠ **The file is `detect-field.ts`, singular.** Don't grep for the plural.
 
-⚠ **`chunk.ts` imports `projectLines` from `classify.ts` as a value;
-`classify.ts` imports `Chunk` back as a type only.** Type imports are erased at
-build, so the dependency only runs one way. Making that a value import closes a
-real runtime cycle.
+⚠ **`src/core/` is host-agnostic** — shared by the web app/extension and the
+Node CLI behind the agent skill. No DOM, no `fetch`, no storage, no imports from
+`copilot/`, `viewer/`, `editor/` or `state/`; hosts pass bytes and pdf.js proxies
+in. `npm run typecheck` enforces it by compiling `core/` a second time with no DOM
+lib (`tsconfig.core.json`). The public surface is `core/index.ts`.
+
+⚠ **`projectLines` lives in `core/project.ts`** — the one serialisation of
+document data for any model, shared by `classify.ts`, `ask.ts`, `chunk.ts` and
+the CLI's `extract`. (It used to live in `classify.ts`, which made `chunk.ts` ↔
+`classify.ts` a near-cycle; that hazard is gone.)
 
 ---
 
@@ -229,7 +239,7 @@ classifications must never be cached across a re-extraction, and `App` clears
 ### 3.4 Deciding a line's direction — and why there are two different rules
 
 `extract-text.ts` decides direction by **"does this line contain any strong RTL
-character"**. `editor/export.ts` decides it by **"is the first strong character
+character"**. `core/flatten.ts` decides it by **"is the first strong character
 RTL"**. The second is the textbook rule. They differ on purpose.
 
 The textbook rule requires the string to already be in logical order. But
@@ -511,7 +521,7 @@ walk desynchronises and returns plausible-but-wrong numbers, silently.
 
 ### 5.1 The privacy boundary is one function
 
-`projectLines` in `classify.ts` is the **only** serialisation of document data in
+`projectLines` in `core/project.ts` is the **only** serialisation of document data in
 the codebase. `ask.ts` imports it rather than writing its own, and `chunk.ts`
 measures line sizes *through* it rather than off `PayloadLine` directly — so a
 property that is held but never uploaded cannot inflate the estimate. One
@@ -1083,11 +1093,13 @@ render() operations" and duplicate stacked text spans.
   `editingId` = caret inside, Delete types a character. Collapsing them makes
   Backspace delete the box you're typing in.
 - **`state/` stays free of DOM and React imports** so the background worker can
-  import it. `copilot/` is not bound by this.
+  import it. `copilot/` is not bound by this. `core/` is bound by something
+  stricter — see §2.1.
 
 Known drift, deliberately deferred: annotation components live in `viewer/`, not
-`editor/`; and `editor/export.ts` imports `assetUrl` from `copilot/storage.ts`,
-crossing a layer boundary. Cosmetic. Also open and cosmetic: the editor renders
+`editor/`. (The old `editor/export.ts` → `copilot/storage.ts` crossing is now
+confined to the thin browser wrapper; the drawing itself moved to
+`core/flatten.ts`, which takes font bytes and does no I/O.) Also open and cosmetic: the editor renders
 `sans-serif` while the export renders Noto Sans Hebrew, so the on-screen width is
 a slight lie. Fix would be an `@font-face` at the TTF via `assetUrl()`.
 
@@ -1155,7 +1167,7 @@ with the `localStorage` branch.
 
 ⚠ **`assetUrl` is load-bearing for Hebrew.** pdf.js cmaps decode CID fonts, and a
 wrong path there doesn't throw — Hebrew simply extracts as garbage or not at all,
-indistinguishable from an extraction bug. `editor/export.ts` uses it too, for the
+indistinguishable from an extraction bug. `editor/export.ts` uses it too, to fetch the
 export font. **If the line counts go to zero after a build change, check the
 network tab before the code.**
 
@@ -1247,6 +1259,16 @@ rather than apologising for it.**
 Two hazards die with that decision, which is a fair way to defend it: the "text
 box mounts with content already in it" path (three documented React traps, never
 executed), and the mirrored-ID risk in §4.5.
+
+**The agent skill is the exception, and it fills only after approval.** The CLI's
+`docpilot fill` (`core/place.ts`) does write values — but without `--out` it is a
+dry run that reports where each value would go, the skill shows that plan to the
+person, and only an approved plan is written. Any value it can't place blocks the
+whole write. So the mirrored-ID risk is now live in the CLI, and is handled there
+rather than avoided: a comb is filled in *visual* order (bidi with the line's
+direction), left to right — which keeps digits in reading order on a Hebrew form,
+where "fill from the rightmost cell" would mirror them. `scripts/fill.test.mjs`
+reads the written PDF back to pin this.
 
 **No OCR.** A scan is editor-only, and the panel says so. Verified: extraction
 returns `readable: false`, the smoke report handles a zero-line document without

@@ -2,21 +2,18 @@
  * copilot/classify.ts
  *
  * The classification task: sends a chunk of the document's text to the model
- * and gets back a verdict per field. Owns the prompt, the payload serialisation
- * and the validation of what comes back. Transport lives in provider.ts,
- * partitioning in chunk.ts.
+ * and gets back a verdict per field. Owns the prompt and the validation of what
+ * comes back. Transport lives in provider.ts, partitioning in chunk.ts, and the
+ * payload serialisation in core/project.ts.
  *
  * EXPLAINER §5.1–§5.3.
  */
 
 import { callProvider, describeError } from "./provider";
-import type { PayloadLine } from "./detect-field";
+import type { PayloadLine } from "../core/detect-field";
+import { projectLines } from "../core/project";
 import type { Provider } from "./copilotStore";
 import { COPILOT_DEV } from "./dev";
-// ⚠ TYPE-ONLY, and it has to stay that way. chunk.ts imports projectLines from
-// this file as a VALUE; importing Chunk back as a value would close a real
-// runtime cycle. A type import is erased at build, so the dependency only runs
-// one way.
 import type { Chunk } from "./chunk";
 
 // ---------------------------------------------------------------------------
@@ -181,38 +178,6 @@ needs Hebrew values, including names and addresses, because that is what the
 receiving authority expects.
 
 Check both before you answer.`;
-
-/**
- * ⚠⚠ THIS IS THE PRIVACY BOUNDARY. Everything above it may hold coordinates;
- * nothing below it does.
- *
- * Rebuilt field by field rather than spread — `{ ...line }` would upload any
- * property added to PayloadLine later, silently and forever. Cell counts and
- * refs cross deliberately; nothing else does. EXPLAINER §5.1.
- *
- * Exported for ask.ts and chunk.ts. One function, one audit — do not write a
- * second one. chunk.ts measures line sizes THROUGH this function rather than
- * off PayloadLine directly, so a property that is held but never uploaded
- * cannot inflate the estimate.
- */
-export function projectLines(payload: PayloadLine[]) {
-    return payload.map((line) => ({
-        id: line.id,
-        page: line.page,
-        text: line.text,
-        ...(line.fields
-            ? {
-                fields: line.fields.map((f) => ({
-                    ref: f.ref,
-                    kind: f.kind,
-                    ...(f.count !== undefined ? { count: f.count } : {}),
-                    ...(f.label ? { label: f.label } : {}),
-                })),
-            }
-            : {}),
-        ...(line.unreliableText ? { unreliableText: true } : {}),
-    }));
-}
 
 function buildUserMessage(chunk: Chunk, context: UserContext): string {
     const parts = [

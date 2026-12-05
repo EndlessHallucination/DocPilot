@@ -6,7 +6,7 @@
 
 import { useRef, useState } from "react";
 import type { PageViewport } from "pdfjs-dist";
-import type { CssRect, SignatureAnnotation } from "../state/annotations";
+import type { CssRect, SignatureAnnotation } from "../core/annotations";
 import { useAnnotationStore } from "./useAnnotationStore";
 import { pdfRectToCss, cssRectToPdf } from "./coordinates";
 
