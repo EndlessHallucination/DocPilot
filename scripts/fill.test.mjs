@@ -1,7 +1,7 @@
 /**
  * scripts/fill.test.mjs — part of `npm run test:cli`
  *
- * `docpilot fill` against the built bundle. The written PDF is read back with
+ * `docpilot fill` against the built skill. The written PDF is read back with
  * pdf.js, so these assert where characters actually LANDED — not just what the
  * report claims.
  */

@@ -44,10 +44,10 @@ import {
     type FillEntry,
     type FillPlan,
     type Placement,
-} from "../core/index";
+} from "../core/index.js";
 import { createHash } from "node:crypto";
-import { openPdf } from "./open-pdf";
-import { sha256 } from "./extract";
+import { openPdf } from "./open-pdf.js";
+import { sha256 } from "./extract.js";
 
 export class ValuesError extends Error {}
 
@@ -159,7 +159,7 @@ export async function buildPlan(
     const code = approvalCode(pdfSha, entries);
     const fontBytes = new Uint8Array(await readFile(join(assetsDir, FLATTEN_FONT_PATH)));
 
-    const pdf = await openPdf(bytes, assetsDir);
+    const pdf = await openPdf(bytes);
     try {
         const extraction = await extractDocument(pdf.doc);
         return { plan: planFill(extraction, entries, await createTextMeasurer(fontBytes)), fontBytes, code };

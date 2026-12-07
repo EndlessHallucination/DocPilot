@@ -6,7 +6,7 @@
  * exactly what this returns.
  */
 
-import type { PayloadLine } from "./detect-field";
+import type { PayloadLine } from "./detect-field.js";
 
 /**
  * ⚠⚠ THIS IS THE PRIVACY BOUNDARY. Everything above it may hold coordinates;

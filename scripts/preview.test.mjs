@@ -1,7 +1,7 @@
 /**
  * scripts/preview.test.mjs — part of `npm run test:cli`
  *
- * `docpilot preview` against the built bundle. Inside the repo @napi-rs/canvas
+ * `docpilot preview` against the built skill. Inside the repo @napi-rs/canvas
  * resolves from node_modules, so rendering works; the "not installed" path is
  * tested by running a copy of the skill outside the repo, as a buyer would
  * have it before the optional install.
@@ -14,6 +14,7 @@ import { cp, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { installSkill } from "./install-skill.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const skill = join(root, "dist-skill", "docpilot");
@@ -115,6 +116,7 @@ test("without @napi-rs/canvas: exit 3 with the pinned install command; extract s
         // hint names the folder as the running script sees it — the real one.
         const copy = join(await realpath(dir), "docpilot");
         await cp(skill, copy, { recursive: true });
+        installSkill(copy);
         const entry = join(copy, "scripts", "docpilot.mjs");
 
         const r = run(["preview", fixture, "--out", join(dir, "img")], { entry, cwd: dir });

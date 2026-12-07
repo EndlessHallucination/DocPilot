@@ -14,8 +14,8 @@
 
 import { createHash } from "node:crypto";
 import { basename } from "node:path";
-import { extractDocument, projectLines, type AffordanceKind } from "../core/index";
-import { openPdf } from "./open-pdf";
+import { extractDocument, projectLines, type AffordanceKind } from "../core/index.js";
+import { openPdf } from "./open-pdf.js";
 
 /** Bump when the output shape changes incompatibly. SKILL.md documents v1. */
 export const EXTRACT_FORMAT = 1;
@@ -47,9 +47,8 @@ export function sha256(bytes: Uint8Array): string {
 export async function extract(
     bytes: Uint8Array,
     fileName: string,
-    assetsDir: string,
 ): Promise<ExtractOutput> {
-    const pdf = await openPdf(bytes, assetsDir);
+    const pdf = await openPdf(bytes);
     try {
         const extraction = await extractDocument(pdf.doc);
         const lines = projectLines(extraction.detection.payload);

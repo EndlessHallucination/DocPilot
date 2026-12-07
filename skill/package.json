@@ -1,0 +1,18 @@
+{
+  "name": "docpilot-skill",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "config": {
+    "canvasVersion": "1.0.5"
+  },
+  "dependencies": {
+    "@pdf-lib/fontkit": "1.1.1",
+    "bidi-js": "1.0.3",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "6.2.108"
+  }
+}

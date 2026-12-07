@@ -102,11 +102,19 @@ npm run build:web           # static site       -> dist-web/
 The same extraction runs in Node as `docpilot`, the tool behind the agent skill.
 
 ```bash
-npm run build:cli           # -> dist-skill/docpilot/  (self-contained; needs only Node 22.13+)
-npm run test:cli            # builds, then tests the bundle as a buyer would run it
+npm run build:cli           # -> dist-skill/docpilot/  (needs Node 22.13+)
+npm run test:cli            # builds, then tests the built skill
 
 node dist-skill/docpilot/scripts/docpilot.mjs extract form.pdf > fields.json
 ```
+
+The skill ships `src/cli/` and `src/core/` compiled file by file, with no bundle
+and no binaries (the marketplace has to be able to review it). Its libraries are
+declared in `skill/package.json`; the buyer installs them from registry.npmjs.org
+with `npm ci --omit=optional --ignore-scripts`. Inside this repo they resolve
+from `node_modules`. When you change a library version, update
+`skill/package.json` and `skill/package-lock.json` too — the build fails if the
+pinned versions differ from the installed ones.
 
 `extract` prints every line in reading order with the fields detected on it, in
 exactly the shape the web app sends to its model (`projectLines`) — no
@@ -154,8 +162,8 @@ npm run package:skill       # -> dist-skill/docpilot-<version>.zip: one docpilot
 
 The skill's instructions are `skill/SKILL.md` and `skill/references/`; the
 marketplace page text is `skill/LISTING.md` (not packaged). Packaging validates
-SKILL.md's frontmatter and links, then unzips the result elsewhere and runs
-extract → dry run → write from it before calling it done.
+SKILL.md's frontmatter and links, then unzips the result elsewhere, installs the
+declared libraries, and runs extract → dry run → write before calling it done.
 
 `fill --out` needs `--approve <code>` from a dry run of the same values. That
 proves the dry run happened and nothing changed since. It cannot prove a person

@@ -18,15 +18,12 @@
  */
 
 import { mkdir, writeFile } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { flattenAnnotations, type Annotation, type Placement } from "../core/index";
-import { nativeCanvas, type CanvasContext } from "./node-env";
-import { openPdf } from "./open-pdf";
-import { buildPlan } from "./fill";
-
-/** Injected at build time from node_modules/@napi-rs/canvas — the version pdf.js was tested with. */
-declare const __CANVAS_VERSION__: string;
+import { basename, join } from "node:path";
+import { flattenAnnotations, type Annotation, type Placement } from "../core/index.js";
+import { nativeCanvas, type CanvasContext } from "./node-env.js";
+import { openPdf } from "./open-pdf.js";
+import { buildPlan } from "./fill.js";
+import { SKILL_DIR, SKILL_PACKAGE } from "./paths.js";
 
 /** Twice PDF points: an A4 page is 1190×1684 px — legible, and under the size vision models downscale to. */
 const SCALE = 2;
@@ -46,16 +43,11 @@ export interface PreviewReport {
     legend?: string;
 }
 
-/** The folder holding scripts/ and assets/ — where the optional package goes. */
-function skillDir(): string {
-    return dirname(dirname(fileURLToPath(import.meta.url)));
-}
-
 export function installHint(): string {
     return (
         "Page images need the optional @napi-rs/canvas package (native, about 26 MB; " +
         "downloaded from the npm registry). Ask before installing it. To install it once, " +
-        `run:\n  npm install --prefix "${skillDir()}" @napi-rs/canvas@${__CANVAS_VERSION__}\n` +
+        `run:\n  npm install --prefix "${join(SKILL_DIR, ".")}" @napi-rs/canvas@${SKILL_PACKAGE.config.canvasVersion}\n` +
         "extract and fill work without it."
     );
 }
@@ -88,7 +80,7 @@ export async function preview(
         }
     }
 
-    const pdf = await openPdf(renderBytes, assetsDir);
+    const pdf = await openPdf(renderBytes);
     try {
         const all = Array.from({ length: pdf.doc.numPages }, (_, i) => i + 1);
         const withValues = new Set([...marksByValue.values()].flat().map((a) => a.page));

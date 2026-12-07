@@ -17,9 +17,9 @@
  */
 
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { extractPageText, type ExtractedPage } from "./extract-text";
-import { extractDocumentGeometry, type DocumentGeometry } from "./extract-geometry";
-import { detectFields, type DetectionResult } from "./detect-field";
+import { extractPageText, type ExtractedPage } from "./extract-text.js";
+import { extractDocumentGeometry, type DocumentGeometry } from "./extract-geometry.js";
+import { detectFields, type DetectionResult } from "./detect-field.js";
 
 export interface Extraction {
     pages: ExtractedPage[];

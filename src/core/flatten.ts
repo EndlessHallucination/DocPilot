@@ -23,7 +23,7 @@ import type {
     TextAnnotation,
     SymbolAnnotation,
     SignatureAnnotation,
-} from "./annotations";
+} from "./annotations.js";
 const bidi = bidiFactory();
 
 /** Logical order (as typed) -> visual order (as drawn). */

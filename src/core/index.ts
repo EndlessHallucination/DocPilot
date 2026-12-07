@@ -13,9 +13,9 @@
  *   - pdfjs-dist is imported as a package; each host's bundler picks the build
  */
 
-export { extractDocument, type Extraction } from "./extract";
-export { flattenAnnotations, FLATTEN_FONT_PATH } from "./flatten";
-export { projectLines } from "./project";
+export { extractDocument, type Extraction } from "./extract.js";
+export { flattenAnnotations, FLATTEN_FONT_PATH } from "./flatten.js";
+export { projectLines } from "./project.js";
 
 export type {
     AffordanceKind,
@@ -24,17 +24,17 @@ export type {
     FieldGeometry,
     DetectionResult,
     MarkSource,
-} from "./detect-field";
-export type { GeometryRect, DocumentGeometry } from "./extract-geometry";
-export type { ExtractedPage } from "./extract-text";
+} from "./detect-field.js";
+export type { GeometryRect, DocumentGeometry } from "./extract-geometry.js";
+export type { ExtractedPage } from "./extract-text.js";
 export type {
     Annotation,
     TextAnnotation,
     SymbolAnnotation,
     SignatureAnnotation,
     PdfRect,
-} from "./annotations";
+} from "./annotations.js";
 
-export { planFill } from "./place";
-export type { FillEntry, FillPlan, Placement, PlacementStatus } from "./place";
-export { createTextMeasurer, type TextMeasurer } from "./flatten";
+export { planFill } from "./place.js";
+export type { FillEntry, FillPlan, Placement, PlacementStatus } from "./place.js";
+export { createTextMeasurer, type TextMeasurer } from "./flatten.js";

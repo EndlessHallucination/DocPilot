@@ -1,6 +1,6 @@
 ---
 name: docpilot
-description: Fill in PDF forms on this computer — finds every field (checkboxes, rows of character boxes, write-in lines), works out with the person what goes in each, shows the plan for approval, then writes a filled, flattened PDF. Use when someone wants to fill in, complete or understand a PDF form, including Hebrew and other right-to-left forms. Requires Node.js 22.13 or newer.
+description: Fill in PDF forms on this computer — finds every field (checkboxes, rows of character boxes, write-in lines), works out with the person what goes in each, shows the plan for approval, then writes a filled, flattened PDF. Use when someone wants to fill in, complete or understand a PDF form, including Hebrew and other right-to-left forms. Requires Node.js 22.13 or newer and npm. Setup downloads its libraries from registry.npmjs.org; reading and filling forms makes no network requests.
 ---
 
 # DocPilot
@@ -17,6 +17,9 @@ personal details such as ID or bank numbers:
 
 - **On this computer:** the PDF file itself, its page layout and positions, and
   the reading and writing of the PDF. `docpilot` makes no network requests.
+- **Downloaded at setup:** the open-source libraries in `package.json`, from
+  registry.npmjs.org (and, if the person agrees, one more for page images). This
+  is the only network use, and it sends nothing about the form or the person.
 - **Through this conversation:** the form's text, and every value the person
   gives you. These reach the AI provider running this conversation, like
   anything else said here.
@@ -25,9 +28,13 @@ personal details such as ID or bank numbers:
 
 Each step ends on its **done when**. Reach it before moving on.
 
-1. **Check Node.** Run `node --version`.
-   Done when it reports 22.13 or newer. If it's older, tell the person DocPilot
-   needs Node.js 22.13+ and stop.
+1. **Set up.** Run `node --version`. If it's older than 22.13, tell the person
+   DocPilot needs Node.js 22.13+ and stop. Then run `docpilot --version`.
+   - Exit code 3 means the libraries aren't installed yet. stderr gives the
+     `npm ci` command, which downloads them from registry.npmjs.org. Ask the
+     person before running it. If they decline, tell them DocPilot can't run
+     without them, and stop.
+   Done when `docpilot --version` prints a version.
 
 2. **Read the form.** Run `docpilot extract <form.pdf> --out fields.json` and read
    all of `fields.json`.
@@ -86,4 +93,5 @@ Each step ends on its **done when**. Reach it before moving on.
 ## Exit codes
 
 `0` success · `1` failed (stderr says why; `fill` and `preview` still print their
-report) · `2` wrong usage · `3` optional page-image package not installed.
+report) · `2` wrong usage · `3` a package isn't installed: the libraries
+(step 1) or the optional page-image one (step 6).

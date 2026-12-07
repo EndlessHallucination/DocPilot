@@ -1,8 +1,9 @@
 /**
  * cli/docpilot.ts
  *
- * Entry point of the CLI that backs the agent skill. Built into a single file by
- * scripts/build-cli.mjs; runs on the buyer's machine with no network access.
+ * Entry point of the CLI that backs the agent skill. Compiled file by file by
+ * scripts/build-cli.mjs and started by scripts/docpilot.mjs (skill/docpilot.mjs).
+ * It makes no network requests.
  *
  * Contract with the agent (SKILL.md relies on it):
  *   - stdout carries ONLY the command's result (JSON for extract).
@@ -19,17 +20,15 @@
 // DOMMatrix/Path2D exist when it loads. Only the entry's first line is
 // guaranteed to win. Inside the repo this can't fail visibly — node_modules has
 // a real @napi-rs/canvas — which is why cli.test.mjs runs a copy outside it.
-import "./node-env";
+import "./node-env.js";
 import { readFile, writeFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { extract, formatExtract } from "./extract";
-import { fill, formatFill } from "./fill";
-import { preview, PreviewUnavailable } from "./preview";
+import { extract, formatExtract } from "./extract.js";
+import { fill, formatFill } from "./fill.js";
+import { preview, PreviewUnavailable } from "./preview.js";
+import { ASSETS_DIR, SKILL_PACKAGE } from "./paths.js";
 
-/** package.json's version, injected by scripts/build-cli.mjs. */
-declare const __DOCPILOT_VERSION__: string;
-const VERSION = __DOCPILOT_VERSION__;
+const VERSION = SKILL_PACKAGE.version;
 const MIN_NODE = [22, 13] as const;
 
 const USAGE = `docpilot ${VERSION} — read and fill PDF forms, locally.
@@ -56,11 +55,6 @@ Usage:
 Requires Node ${MIN_NODE.join(".")}+. Makes no network requests.`;
 
 class UsageError extends Error {}
-
-/** Assets ship next to the bundle: <skill>/scripts/docpilot.mjs → <skill>/assets. */
-function assetsDir(): string {
-    return process.env.DOCPILOT_ASSETS ?? fileURLToPath(new URL("../assets/", import.meta.url));
-}
 
 function checkNode(): void {
     const [major, minor] = process.versions.node.split(".").map(Number);
@@ -128,7 +122,7 @@ async function main(argv: string[]): Promise<void> {
         case "extract": {
             if (rest.length !== 1) throw new UsageError("extract takes exactly one PDF path.");
             const bytes = await readPdf(rest[0]);
-            const text = formatExtract(await extract(bytes, rest[0], assetsDir()));
+            const text = formatExtract(await extract(bytes, rest[0]));
 
             if (values.out) {
                 await writeFile(values.out, text);
@@ -149,7 +143,7 @@ async function main(argv: string[]): Promise<void> {
             const valuesRaw = await readFile(rest[1], "utf8").catch(() => {
                 throw new Error(`Cannot read values file: ${rest[1]}`);
             });
-            const report = await fill(rest[0], bytes, valuesRaw, values.out, values.approve, assetsDir());
+            const report = await fill(rest[0], bytes, valuesRaw, values.out, values.approve, ASSETS_DIR);
 
             process.stdout.write(formatFill(report));
             if (report.output) process.stderr.write(`docpilot: wrote ${report.output}\n`);
@@ -168,7 +162,7 @@ async function main(argv: string[]): Promise<void> {
             const valuesRaw = rest[1] === undefined ? undefined : await readFile(rest[1], "utf8").catch(() => {
                 throw new Error(`Cannot read values file: ${rest[1]}`);
             });
-            const report = await preview(rest[0], bytes, valuesRaw, values.out, parsePages(values.pages), assetsDir());
+            const report = await preview(rest[0], bytes, valuesRaw, values.out, parsePages(values.pages), ASSETS_DIR);
             process.stdout.write(JSON.stringify(report, null, 2) + "\n");
             if (!report.ok) {
                 // Same convention as fill's dry run: errors are in the report.

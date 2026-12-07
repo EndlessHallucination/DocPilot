@@ -23,12 +23,12 @@
  */
 
 import bidiFactory from "bidi-js";
-import type { Annotation, PdfRect } from "./annotations";
-import type { Extraction } from "./extract";
-import type { ExtractedPage, Line, Run } from "./extract-text";
-import type { GeometryRect } from "./extract-geometry";
-import { lineId, type DetectedField, type FieldGeometry, type PayloadLine } from "./detect-field";
-import type { TextMeasurer } from "./flatten";
+import type { Annotation, PdfRect } from "./annotations.js";
+import type { Extraction } from "./extract.js";
+import type { ExtractedPage, Line, Run } from "./extract-text.js";
+import type { GeometryRect } from "./extract-geometry.js";
+import { lineId, type DetectedField, type FieldGeometry, type PayloadLine } from "./detect-field.js";
+import type { TextMeasurer } from "./flatten.js";
 
 const bidi = bidiFactory();
 

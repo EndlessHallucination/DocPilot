@@ -10,12 +10,13 @@
  *     docpilot/
  *       SKILL.md
  *       references/values.md
- *       scripts/docpilot.mjs        (mode 755)
- *       assets/…
- *       THIRD_PARTY_LICENSES.txt
+ *       package.json, package-lock.json
+ *       scripts/docpilot.mjs        (mode 755), scripts/cli/, scripts/core/
+ *       assets/fonts/
  *
- * Then it proves the zip: unpacks it somewhere else and runs the skill's own
- * workflow from there — extract, dry run, write with the approval code. A zip
+ * Then it proves the zip: unpacks it somewhere else, installs the declared
+ * libraries, and runs the skill's own workflow from there — extract, dry run,
+ * write with the approval code. A zip
  * that only LOOKS right (SKILL.md nested a folder down, an asset missing) is
  * exactly what passes a glance and fails on a buyer's machine.
  *
@@ -28,6 +29,7 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { installSkill } from "./install-skill.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const bundle = join(root, "dist-skill", "docpilot");
@@ -78,9 +80,11 @@ execFileSync("zip", ["-r", "-X", "-q", zipPath, "docpilot", "-x", "*.DS_Store"],
 const listing = execFileSync("unzip", ["-Z1", zipPath], { encoding: "utf8" }).split("\n").filter(Boolean);
 const tops = new Set(listing.map((p) => p.split("/")[0]));
 if (tops.size !== 1 || !tops.has(name)) fail(`zip must hold exactly one top-level folder "${name}", found: ${[...tops].join(", ")}`);
-for (const required of ["SKILL.md", "references/values.md", "scripts/docpilot.mjs", "assets/fonts/NotoSansHebrew-Regular.ttf", "THIRD_PARTY_LICENSES.txt"]) {
+for (const required of ["SKILL.md", "references/values.md", "package.json", "package-lock.json", "scripts/docpilot.mjs", "scripts/cli/docpilot.js", "assets/fonts/NotoSansHebrew-Regular.ttf"]) {
     if (!listing.includes(`${name}/${required}`)) fail(`${name}/${required} is not at its place in the zip.`);
 }
+const binary = listing.filter((p) => /\.(wasm|node)$|\/node_modules\//.test(p));
+if (binary.length > 0) fail(`the marketplace rejects these: ${binary.join(", ")}`);
 // zipinfo's first column is the Unix mode string, e.g. -rwxr-xr-x.
 const mode = execFileSync("zipinfo", [zipPath, `${name}/scripts/docpilot.mjs`], { encoding: "utf8" }).trim().split(/\s+/)[0];
 if (!/^-rwx/.test(mode)) fail(`scripts/docpilot.mjs is not executable in the zip (${mode}).`);
@@ -88,6 +92,7 @@ if (!/^-rwx/.test(mode)) fail(`scripts/docpilot.mjs is not executable in the zip
 const scratch = await mkdtemp(join(tmpdir(), "docpilot-zip-"));
 try {
     execFileSync("unzip", ["-q", zipPath, "-d", join(scratch, "skill")]);
+    installSkill(join(scratch, "skill", name));
     const cli = join(scratch, "skill", name, "scripts", "docpilot.mjs");
     const form = join(root, "test_pdf.pdf");
     const run = (...args) => {
@@ -111,5 +116,5 @@ try {
     await rm(scratch, { recursive: true, force: true });
 }
 
-const mb = ((await stat(zipPath)).size / 1024 / 1024).toFixed(1);
-console.log(`packaged ${zipPath.slice(root.length + 1)} — ${mb} MB, skill "${name}", verified from a clean unzip`);
+const kb = Math.round((await stat(zipPath)).size / 1024);
+console.log(`packaged ${zipPath.slice(root.length + 1)} — ${kb} KB, skill "${name}", verified from a clean unzip`);

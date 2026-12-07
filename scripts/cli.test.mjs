@@ -2,8 +2,8 @@
  * scripts/cli.test.mjs — `npm run test:cli`
  *
  * Tests the BUILT skill (dist-skill/docpilot), run as a subprocess exactly as an
- * agent would run it. Not the TypeScript sources: what ships is the bundle, and
- * the bundle is where aliasing, asset paths and the inlined worker can break.
+ * agent would run it. Not the TypeScript sources: what ships is the compiled
+ * folder, and that is where import paths and asset paths can break.
  *
  * Fixture numbers match src/copilot/verify.ts's Node baseline for test_pdf.pdf.
  */
@@ -11,11 +11,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
+import { cp, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { installSkill } from "./install-skill.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const skill = join(root, "dist-skill", "docpilot");
@@ -86,11 +87,39 @@ test("extract --out writes the file and keeps stdout empty", async () => {
     }
 });
 
-test("the skill folder is self-contained (runs when copied elsewhere)", async () => {
+test("the skill ships readable code only: no binaries, no libraries", async () => {
+    const files = (await readdir(skill, { recursive: true })).map((f) => f.split(sep).join("/"));
+    assert.deepEqual(files.filter((f) => /\.(wasm|node|bcmap)$|node_modules/.test(f)), []);
+    for (const file of files.filter((f) => /\.m?js$/.test(f))) {
+        const code = await readFile(join(skill, file), "utf8");
+        assert.ok(code.length < 40_000, `${file} is too large to be one of our source files`);
+        assert.doesNotMatch(code, /https?:\/\//, `${file} contains a URL`);
+    }
+});
+
+test("without its libraries: exit 3 with the install command", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "docpilot-"));
+    try {
+        await cp(skill, join(dir, "docpilot"), { recursive: true });
+        const r = run(["extract", fixture], {
+            cwd: dir,
+            script: join(dir, "docpilot", "scripts", "docpilot.mjs"),
+        });
+        assert.equal(r.code, 3, r.stderr);
+        assert.equal(r.stdout, "");
+        assert.match(r.stderr, /npm ci --omit=optional --ignore-scripts --prefix "/);
+        assert.match(r.stderr, /registry\.npmjs\.org\. Ask before installing/);
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
+test("the declared dependencies are enough (installed copy runs elsewhere)", async () => {
     const dir = await mkdtemp(join(tmpdir(), "docpilot-"));
     try {
         await cp(skill, join(dir, "docpilot"), { recursive: true });
         await cp(fixture, join(dir, "form.pdf"));
+        installSkill(join(dir, "docpilot"));
         const r = run(["extract", "form.pdf"], {
             cwd: dir,
             script: join(dir, "docpilot", "scripts", "docpilot.mjs"),

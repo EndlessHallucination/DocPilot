@@ -1,0 +1,12 @@
+{
+  // Compiles src/cli/ and the src/core/ it imports into the skill, one readable
+  // .js file per source file. Run by scripts/build-cli.mjs.
+  "extends": "./tsconfig.cli.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "allowImportingTsExtensions": false,
+    "rootDir": "src",
+    "removeComments": false,
+    "newLine": "lf"
+  }
+}

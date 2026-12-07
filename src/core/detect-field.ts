@@ -18,8 +18,8 @@
  * instruct the user to write on a line that has a box.
  */
 
-import type { ExtractedPage, Line, Run } from "./extract-text";
-import type { CombField, DocumentGeometry, GeometryRect } from "./extract-geometry";
+import type { ExtractedPage, Line, Run } from "./extract-text.js";
+import type { CombField, DocumentGeometry, GeometryRect } from "./extract-geometry.js";
 
 // ---------------------------------------------------------------------------
 // Types

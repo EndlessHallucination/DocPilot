@@ -2,6 +2,10 @@
 
 *Marketplace listing text, ready to paste. It is not part of the skill zip.*
 
+Declared access on the listing: terminal, file read, file write, network.
+Network host: `registry.npmjs.org` (setup: installs the declared libraries and,
+optionally, the preview package).
+
 ---
 
 **Your AI assistant reads the form, works out with you what goes in each box,
@@ -34,6 +38,11 @@ belongs and gives you a new, flattened PDF ready to print or send.
 
 - **Stays on your computer:** the PDF file, its page layout, and the reading and
   writing of the PDF. DocPilot's program makes no network requests.
+- **Network use, at setup only:** DocPilot contacts one host,
+  **registry.npmjs.org**, to download the open-source libraries it runs on
+  (pdfjs-dist, pdf-lib, @pdf-lib/fontkit, bidi-js and what they depend on), and
+  the optional preview package if you agree to it. Nothing about your form or
+  your details is sent. Your assistant asks before installing.
 - **Goes through your AI conversation:** the form's text and the values you give
   your assistant (for example your name, ID or bank details). These reach your
   AI provider, like anything else you type into the conversation.
@@ -47,7 +56,9 @@ filled PDF before you send it anywhere.
 
 ### Requirements
 
-- **Node.js 22.13 or newer** on your computer.
+- **Node.js 22.13 or newer**, with npm, on your computer.
+- **An internet connection for the one-time setup**, to install the libraries
+  from registry.npmjs.org.
 - *Optional:* page previews, so your assistant can visually check estimated
   placements, need one extra package (about 26 MB). Your assistant will ask
   before installing it. Everything else works without it.

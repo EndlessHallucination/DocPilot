@@ -4,110 +4,61 @@
  * Builds the agent-skill folder:
  *
  *   dist-skill/docpilot/
- *     scripts/docpilot.mjs        one self-contained ES module (core + pdf.js + worker)
- *     assets/cmaps/ standard_fonts/ wasm/   pdf.js data files
- *     assets/fonts/               the export font + its licence (OFL)
- *     THIRD_PARTY_LICENSES.txt    licences of every package inside the bundle
+ *     package.json, package-lock.json   the libraries the buyer installs
+ *     scripts/docpilot.mjs              launcher
+ *     scripts/cli/, scripts/core/       our code, one .js file per source file
+ *     assets/fonts/                     the export font + its licence (OFL)
  *
- * The buyer needs Node and nothing else: no npm install, no network.
- *
- * ⚠ Not minified, on purpose. The marketplace runs a security scan and a manual
- * review; readable code is what lets a reviewer see there are no network calls.
+ * ⚠ NOTHING BUNDLED, NOTHING COMPILED TO BINARY, on purpose. The marketplace
+ * reviews every file: it rejected a bundle with the libraries inside it, and the
+ * .wasm files. Third-party code is declared in skill/package.json instead.
  */
 
-import { build } from "vite";
-import { cp, mkdir, readFile, readdir, rm, writeFile, chmod } from "node:fs/promises";
-import { existsSync } from "node:fs";
-import { dirname, join, relative, sep } from "node:path";
+import { execFileSync } from "node:child_process";
+import { chmod, cp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(root, "dist-skill", "docpilot");
-const pdfjsDir = join(root, "node_modules", "pdfjs-dist");
+const scripts = join(out, "scripts");
+const json = async (...path) => JSON.parse(await readFile(join(root, ...path), "utf8"));
+
+// The tests run against the repo's node_modules, so what they prove only holds
+// if the buyer is told to install those same versions.
+const skillPackage = await json("skill", "package.json");
+const pinned = { ...skillPackage.dependencies, "@napi-rs/canvas": skillPackage.config.canvasVersion };
+for (const [name, wanted] of Object.entries(pinned)) {
+    const { version } = await json("node_modules", name, "package.json");
+    if (version !== wanted) {
+        throw new Error(`skill/package.json pins ${name}@${wanted}, but ${version} is installed here.`);
+    }
+}
+if (skillPackage.version !== (await json("package.json")).version) {
+    throw new Error("skill/package.json and package.json have different versions.");
+}
 
 await rm(out, { recursive: true, force: true });
-
-// preview's install hint pins the canvas version pdf.js was built and tested
-// against, read here rather than hand-maintained.
-const canvasVersion = JSON.parse(
-    await readFile(join(root, "node_modules", "@napi-rs", "canvas", "package.json"), "utf8"),
-).version;
-
-const { version } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
-
-const result = await build({
-    define: {
-        __CANVAS_VERSION__: JSON.stringify(canvasVersion),
-        __DOCPILOT_VERSION__: JSON.stringify(version),
-    },
-    configFile: false,
-    root,
-    logLevel: "warn",
-    publicDir: false, // the app's public/ is not the skill's; assets are copied below
-    resolve: {
-        // Exact match only: subpath imports (the worker) name their build already.
-        alias: [{ find: /^pdfjs-dist$/, replacement: join(pdfjsDir, "legacy/build/pdf.mjs") }],
-    },
-    ssr: { noExternal: true, target: "node" },
-    build: {
-        ssr: join(root, "src/cli/docpilot.ts"),
-        outDir: join(out, "scripts"),
-        emptyOutDir: true,
-        target: "node22",
-        minify: false,
-        sourcemap: false,
-        rolldownOptions: {
-            output: { format: "esm", entryFileNames: "docpilot.mjs", codeSplitting: false },
-        },
-    },
-});
-
-// --- shebang, so `./docpilot.mjs` works as well as `node docpilot.mjs` -------
-const entry = join(out, "scripts", "docpilot.mjs");
-const code = await readFile(entry, "utf8");
-if (!code.startsWith("#!")) await writeFile(entry, "#!/usr/bin/env node\n" + code);
-await chmod(entry, 0o755);
-
-// --- assets ------------------------------------------------------------------
-const assets = join(out, "assets");
-// ⚠ quickjs-eval.* is left out: it is pdf.js's sandbox for JavaScript embedded
-// IN a PDF, which docpilot never enables (scripting is a viewer feature). It
-// does nothing here except put a file named "eval" in front of a security
-// review. The other wasm decodes images (JPX, JBIG2) and colour profiles, and
-// each has a pure-JS fallback beside it.
-const leaveOut = (src) => !/quickjs/i.test(src);
-for (const dir of ["cmaps", "standard_fonts", "wasm"]) {
-    await cp(join(pdfjsDir, dir), join(assets, dir), { recursive: true, filter: leaveOut });
-}
-await cp(join(root, "public", "fonts"), join(assets, "fonts"), { recursive: true });
-
-// --- licences of what was actually bundled ---------------------------------
-const outputs = Array.isArray(result) ? result.flatMap((r) => r.output) : result.output;
-const moduleIds = outputs.flatMap((chunk) => chunk.moduleIds ?? Object.keys(chunk.modules ?? {}));
-
-const packages = new Set();
-for (const id of moduleIds) {
-    const parts = relative(root, id).split(sep);
-    const at = parts.lastIndexOf("node_modules");
-    if (at === -1) continue;
-    const name = parts[at + 1].startsWith("@") ? `${parts[at + 1]}/${parts[at + 2]}` : parts[at + 1];
-    packages.add(join(...parts.slice(0, at + 1), name));
-}
-
-const sections = [];
-for (const pkgDir of [...packages].sort()) {
-    const abs = join(root, pkgDir);
-    const pkg = JSON.parse(await readFile(join(abs, "package.json"), "utf8"));
-    const licenceFile = (await readdir(abs)).find((f) => /^(licen[cs]e|copying)(\.|$)/i.test(f));
-    const text = licenceFile ? await readFile(join(abs, licenceFile), "utf8") : `License: ${pkg.license}`;
-    sections.push(`${pkg.name}@${pkg.version} (${pkg.license})\n${"-".repeat(60)}\n${text.trim()}\n`);
-}
-await writeFile(
-    join(out, "THIRD_PARTY_LICENSES.txt"),
-    "docpilot bundles the following packages.\n\n" + sections.join("\n\n") +
-    "\n\nThe export font (assets/fonts/NotoSansHebrew-Regular.ttf) is licensed under " +
-    "the SIL Open Font License; see assets/fonts/OFL.txt.\n",
+execFileSync(
+    join(root, "node_modules", ".bin", "tsc"),
+    ["-p", join(root, "tsconfig.skill.json"), "--outDir", scripts],
+    { cwd: root, stdio: "inherit" },
 );
 
-if (!existsSync(entry)) throw new Error("build produced no docpilot.mjs");
-console.log(`built ${relative(root, out)} — ${packages.size} bundled packages`);
+// Node needs the legacy pdf.js build; the web app, which shares core/, does not.
+// So the sources say "pdfjs-dist" and only the skill's copy is rewritten.
+for (const file of await readdir(scripts, { recursive: true })) {
+    if (!file.endsWith(".js")) continue;
+    const path = join(scripts, file);
+    const code = await readFile(path, "utf8");
+    await writeFile(path, code.replace(/(from\s+)"pdfjs-dist"/g, '$1"pdfjs-dist/legacy/build/pdf.mjs"'));
+}
+
+await cp(join(root, "skill", "docpilot.mjs"), join(scripts, "docpilot.mjs"));
+await chmod(join(scripts, "docpilot.mjs"), 0o755);
+for (const file of ["package.json", "package-lock.json"]) {
+    await cp(join(root, "skill", file), join(out, file));
+}
+await cp(join(root, "public", "fonts"), join(out, "assets", "fonts"), { recursive: true });
+
+console.log(`built ${relative(root, out)}`);
